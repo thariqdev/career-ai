@@ -25,7 +25,7 @@ takes a user_id.
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, contains_eager, selectinload
 
 from app.core.models import EvidenceLinkCreate, StatusUpdate, UserSkillCreate, UserSkillResponse
 from app.core.services import skill_service, verification_service
@@ -76,6 +76,9 @@ def list_user_skills(
             select(UserSkill)
             .join(Skill, UserSkill.skill_id == Skill.id)
             .where(UserSkill.user_id == user.id)
+            # the answer shows each skill and its evidence links: load them in bulk, not two
+            # extra queries per skill (the list got slower with every skill you added)
+            .options(contains_eager(UserSkill.skill), selectinload(UserSkill.evidence_links))
             .order_by(Skill.name, Skill.id)
         )
     )

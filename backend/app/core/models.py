@@ -255,6 +255,13 @@ class ComparisonResultResponse(BaseModel):
         }
 
 
+class JobGapsResponse(BaseModel):
+    """One job's gaps, for the all-jobs call the dashboard makes (one request, not one per job)."""
+
+    job_description_id: int
+    gaps: list["GapResponse"]
+
+
 class GapResponse(BaseModel):
     """A skill the job asks for that you haven't proven yet (interview_prep_service.job_gaps).
 

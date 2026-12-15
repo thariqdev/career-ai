@@ -45,19 +45,21 @@ type Loaded = {
 
 async function fetchDashboard(): Promise<Loaded> {
   // Independent requests, in parallel. GET /job-descriptions is already newest-first,
-  // and GET /cv/status is ordered by skill name.
-  const [userSkills, jobDescriptions, allProgress, cvStatuses] = await Promise.all([
+  // and GET /cv/status is ordered by skill name. GET /job-descriptions/gaps returns every
+  // job's gaps in ONE request (newest job first, the same order as the list), so the page
+  // makes two rounds of requests instead of three, and no request per job.
+  const [userSkills, jobDescriptions, allProgress, cvStatuses, allGaps] = await Promise.all([
     apiGet<UserSkill[]>("/user-skills"),
     apiGet<JobDescription[]>("/job-descriptions"),
     apiGet<LearningProgress[]>("/learning-progress"),
     apiGet<CVStatusResponse[]>("/cv/status"),
+    apiGet<{ job_description_id: number; gaps: Gap[] }[]>("/job-descriptions/gaps"),
   ]);
 
-  // One gaps request per job description (there's no all-jobs gaps endpoint). Read-only:
-  // this triggers no new comparisons, it reads whatever was last computed for each job.
-  const gapsPerJob = await Promise.all(
-    jobDescriptions.map((jd) => apiGet<Gap[]>(`/job-descriptions/${jd.id}/gaps`)),
-  );
+  // Read-only: this triggers no new comparisons. Matched to each job by id, so a job added
+  // between the two reads can never shift another job's gaps.
+  const gapsByJob = new Map(allGaps.map((g) => [g.job_description_id, g.gaps]));
+  const gapsPerJob = jobDescriptions.map((jd) => gapsByJob.get(jd.id) ?? []);
 
   const progressBySkill: Record<number, LearningProgressStatus> = {};
   for (const p of allProgress) progressBySkill[p.skill_id] = p.status;

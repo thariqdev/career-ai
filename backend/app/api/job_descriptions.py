@@ -29,6 +29,7 @@ from app.core.models import (
     ExtractionResponse,
     ExtractorInfo,
     GapResponse,
+    JobGapsResponse,
     InterviewPrepItemResponse,
     InterviewPrepResponse,
     JobDescriptionCreate,
@@ -116,6 +117,29 @@ def list_job_descriptions(
             )
         )
     return items
+
+
+# Declared before "/{job_description_id}" so "gaps" is never parsed as an id.
+@router.get("/gaps", response_model=list[JobGapsResponse])
+def read_all_gaps(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[JobGapsResponse]:
+    """Every job's gaps in ONE request (newest job first), so the dashboard doesn't make one
+    call per job. Same answers as GET /job-descriptions/{id}/gaps; read-only."""
+    jobs = db.scalars(
+        select(JobDescription)
+        .where(JobDescription.user_id == user.id)
+        .order_by(JobDescription.created_at.desc(), JobDescription.id.desc())
+    )
+    context = match_service.match_context(db, user)  # read once, shared by every job
+    return [
+        JobGapsResponse(
+            job_description_id=job.id,
+            gaps=[GapResponse.from_gap(g) for g in interview_prep_service.job_gaps(db, user, job, context)],
+        )
+        for job in jobs
+    ]
 
 
 # Declared before "/{job_description_id}" so "extractor" is never parsed as an id.

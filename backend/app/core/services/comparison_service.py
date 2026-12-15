@@ -28,7 +28,7 @@ autoflush=False.
 from dataclasses import dataclass
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.db.models import (
     ComparisonResult,
@@ -189,6 +189,8 @@ def latest_results(db: Session, job_description: JobDescription) -> list[Compari
         db.scalars(
             select(ComparisonResult)
             .where(ComparisonResult.id.in_(latest_ids))
+            # read together, not one lazy query per result when the answer is built
+            .options(joinedload(ComparisonResult.job_requirement), selectinload(ComparisonResult.evidence_links))
             .order_by(ComparisonResult.job_requirement_id)
         )
     )

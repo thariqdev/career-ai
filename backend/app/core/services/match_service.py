@@ -68,6 +68,9 @@ class MatchContext:
     index: skill_service.SkillIndex
     claims: dict[int, VerificationStatus]
     on_cv: set[int]
+    # The prep sheet's per-user reads (claims, CV marks, evidence), filled by the first job and
+    # reused by the rest, so many jobs don't each re-read the same rows.
+    prep_cache: dict = field(default_factory=dict)
 
 
 def match_context(db: Session, user: User) -> MatchContext:

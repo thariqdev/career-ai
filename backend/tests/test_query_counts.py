@@ -99,3 +99,72 @@ def test_the_index_resolves_exactly_like_resolve_skill(engine: Engine) -> None:
             index.resolve("go-lang")
         assert index.terms == skill_service.skill_terms(db, default_user(db))
         assert go is not None
+
+
+def test_all_jobs_gaps_in_one_request_match_the_per_job_answers_with_fewer_queries(engine: Engine) -> None:
+    def override_get_db() -> Iterator[Session]:
+        with Session(engine, autoflush=False) as db:
+            yield db
+
+    count = [0]
+
+    def counter(*args) -> None:
+        count[0] += 1
+
+    app.dependency_overrides[get_db] = override_get_db
+    try:
+        client = TestClient(app)
+        jobs = client.get("/job-descriptions").json()
+        per_job_queries = 0
+        expected = []
+        event.listen(engine, "before_cursor_execute", counter)
+        for job in jobs:
+            before = count[0]
+            expected.append({"job_description_id": job["id"], "gaps": client.get(f"/job-descriptions/{job['id']}/gaps").json()})
+            per_job_queries += count[0] - before
+        before = count[0]
+        response = client.get("/job-descriptions/gaps")
+        all_at_once = count[0] - before
+        event.remove(engine, "before_cursor_execute", counter)
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    assert response.json() == expected  # the very same answers, newest job first
+    assert all_at_once < per_job_queries, (all_at_once, per_job_queries)
+
+
+def test_the_skill_claim_list_uses_a_fixed_number_of_queries(engine: Engine) -> None:
+    """Every claim used to cost two extra queries (its skill and its evidence links)."""
+    count = [0]
+
+    def counter(*args) -> None:
+        count[0] += 1
+
+    def override_get_db() -> Iterator[Session]:
+        with Session(engine, autoflush=False) as db:
+            yield db
+
+    app.dependency_overrides[get_db] = override_get_db
+    event.listen(engine, "before_cursor_execute", counter)
+    try:
+        response = TestClient(app).get("/user-skills")
+    finally:
+        event.remove(engine, "before_cursor_execute", counter)
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200 and len(response.json()) >= 5
+    assert count[0] <= 6, count[0]
+
+
+def test_health_db_touches_the_database_and_needs_no_login(engine: Engine) -> None:
+    def override_get_db() -> Iterator[Session]:
+        with Session(engine, autoflush=False) as db:
+            yield db
+
+    app.dependency_overrides[get_db] = override_get_db
+    try:
+        response = TestClient(app).get("/health/db")
+    finally:
+        app.dependency_overrides.clear()
+    assert response.status_code == 200 and response.json() == {"status": "ok"}

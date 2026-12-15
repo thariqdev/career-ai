@@ -15,7 +15,7 @@ knowledge, flush before reading (autoflush=False), no writes.
 from dataclasses import dataclass
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.core.services import learning_service, match_service
 from app.core.services.skill_service import normalize_text
@@ -108,7 +108,9 @@ def _source(evidence: Evidence) -> str | None:
     return None
 
 
-def interview_prep(db: Session, user: User, job_description: JobDescription) -> list[PrepItem]:
+def interview_prep(
+    db: Session, user: User, job_description: JobDescription, context=None
+) -> list[PrepItem]:
     """One item per skill the job asks for, required first, then in posting order.
 
     Since stage 87 the list of skills is the MATCH's (match_service.job_match): skills the
@@ -118,7 +120,7 @@ def interview_prep(db: Session, user: User, job_description: JobDescription) -> 
     """
     db.flush()
 
-    match = match_service.job_match(db, user, job_description)
+    match = match_service.job_match(db, user, job_description, context)  # context: shared when many jobs
     requirements = list(
         db.scalars(select(JobRequirement).where(JobRequirement.job_description_id == job_description.id))
     )
@@ -126,24 +128,34 @@ def interview_prep(db: Session, user: User, job_description: JobDescription) -> 
     by_text = {normalize_text(r.requirement_text): r for r in requirements if r.skill_id is None}
     catalogue = {s.name.lower(): s.name for s in CATALOG}
 
-    claims = {c.skill_id: c for c in db.scalars(select(UserSkill).where(UserSkill.user_id == user.id))}
-    on_cv = set(
-        db.scalars(
-            select(CVSkillPresence.skill_id).where(
-                CVSkillPresence.user_id == user.id, CVSkillPresence.present.is_(True)
+    cache = context.prep_cache if context is not None else {}
+    if "claims" not in cache:
+        claims = {c.skill_id: c for c in db.scalars(select(UserSkill).where(UserSkill.user_id == user.id))}
+        on_cv = set(
+            db.scalars(
+                select(CVSkillPresence.skill_id).where(
+                    CVSkillPresence.user_id == user.id, CVSkillPresence.present.is_(True)
+                )
             )
         )
-    )
-    evidence_by_claim: dict[int, list[Evidence]] = {}
-    if claims:
-        rows = db.execute(
-            select(UserSkillEvidence.user_skill_id, Evidence)
-            .join(Evidence, UserSkillEvidence.evidence_id == Evidence.id)
-            .where(UserSkillEvidence.user_skill_id.in_([c.id for c in claims.values()]))
-            .order_by(Evidence.id)
-        )
-        for claim_id, evidence in rows:
-            evidence_by_claim.setdefault(claim_id, []).append(evidence)
+        evidence_by_claim: dict[int, list[Evidence]] = {}
+        if claims:
+            rows = db.execute(
+                select(UserSkillEvidence.user_skill_id, Evidence)
+                .join(Evidence, UserSkillEvidence.evidence_id == Evidence.id)
+                # the "where it came from" lines read these: load them together, not one by one
+                .options(
+                    selectinload(Evidence.project),
+                    selectinload(Evidence.work_experience),
+                    selectinload(Evidence.education),
+                )
+                .where(UserSkillEvidence.user_skill_id.in_([c.id for c in claims.values()]))
+                .order_by(Evidence.id)
+            )
+            for claim_id, evidence in rows:
+                evidence_by_claim.setdefault(claim_id, []).append(evidence)
+        cache.update(claims=claims, on_cv=on_cv, evidence_by_claim=evidence_by_claim)
+    claims, on_cv, evidence_by_claim = cache["claims"], cache["on_cv"], cache["evidence_by_claim"]
 
     def study(name: str) -> list[StudyLink]:
         return [
@@ -205,7 +217,9 @@ class JobGap:
     result: "ComparisonResult | None"
 
 
-def job_gaps(db: Session, user: User, job_description: JobDescription) -> list[JobGap]:
+def job_gaps(
+    db: Session, user: User, job_description: JobDescription, context=None
+) -> list[JobGap]:
     """Every skill the job asks for that isn't VERIFIED yet: the prep sheet's items (so the
     live match's skills) minus the verified ones. Same order as the sheet. Before stage 89
     gaps came from the last Compare over SAVED requirements only, so they missed skills
@@ -214,7 +228,7 @@ def job_gaps(db: Session, user: User, job_description: JobDescription) -> list[J
 
     results = {r.job_requirement_id: r for r in latest_results(db, job_description)}
     gaps = []
-    for item in interview_prep(db, user, job_description):
+    for item in interview_prep(db, user, job_description, context):
         if item.status == VerificationStatus.VERIFIED.value:
             continue
         requirement = db.get(JobRequirement, item.requirement_id) if item.requirement_id else None

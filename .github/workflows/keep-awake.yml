@@ -1,6 +1,6 @@
 # Keeps the free Render backend awake (stage 102). Free servers sleep after ~15 minutes
 # without visitors, and the next visitor then waits up to a minute while it wakes. A
-# tiny /health call every 10 minutes prevents that. Uses the repository variable
+# tiny call every 5 minutes prevents that; /health/db also wakes the free Neon database, which sleeps after about 5 idle minutes. Uses the repository variable
 # DEMO_API_URL (the Render address, e.g. https://career-ai-api-gpse.onrender.com).
 # GitHub may run scheduled jobs a few minutes late, and pauses them after 60 days
 # without commits; re-enable it from the Actions tab if that happens.
@@ -8,7 +8,7 @@ name: Keep the backend awake
 
 on:
   schedule:
-    - cron: "*/10 * * * *"   # every 10 minutes
+    - cron: "*/5 * * * *"    # every 5 minutes (the free database sleeps after ~5 idle minutes)
   workflow_dispatch: {}
 
 jobs:
@@ -17,5 +17,5 @@ jobs:
     if: ${{ vars.DEMO_API_URL != '' }}
     timeout-minutes: 3
     steps:
-      - name: Call /health
-        run: curl --fail --silent --show-error --retry 3 --retry-delay 20 --retry-all-errors --max-time 90 "${{ vars.DEMO_API_URL }}/health"
+      - name: Call /health/db
+        run: curl --fail --silent --show-error --retry 3 --retry-delay 20 --retry-all-errors --max-time 90 "${{ vars.DEMO_API_URL }}/health/db"
