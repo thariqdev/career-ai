@@ -20,7 +20,7 @@ knowledge, flush but never commit.
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app.core.exceptions import DismissalNotFoundError, DuplicateJobDescriptionError
+from app.core.exceptions import DismissalNotFoundError, DuplicateJobDescriptionError, EmptyJobDescriptionError
 from app.core.services.skill_service import normalize_text
 from app.db.models import (
     User,
@@ -136,6 +136,8 @@ def create_job_description(
 ) -> JobDescription:
     """Save a pasted posting. Refuses the same text twice (DuplicateJobDescriptionError,
     409): an exact copy would only duplicate its requirements, results and match."""
+    if not raw_text.strip():
+        raise EmptyJobDescriptionError()
     existing = find_duplicate(db, user, raw_text)
     if existing is not None:
         label = existing.title or " ".join(existing.raw_text.split())[:40]

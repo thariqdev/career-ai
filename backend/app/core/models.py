@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.db.models.enums import ApplicationStatus, EvidenceType, LearningMode, VerificationStatus
 
@@ -15,8 +15,8 @@ class HealthResponse(BaseModel):
 
 
 class SkillCreate(BaseModel):
-    name: str
-    category: str | None = None
+    name: str = Field(max_length=200)
+    category: str | None = Field(default=None, max_length=100)
 
 
 class CatalogueSkillCreate(BaseModel):
@@ -32,12 +32,12 @@ class CatalogueSkillAdded(BaseModel):
 
 class SkillUpdate(BaseModel):
     # PATCH: read with model_dump(exclude_unset=True), so an omitted field is kept.
-    name: str | None = None
-    category: str | None = None
+    name: str | None = Field(default=None, max_length=200)
+    category: str | None = Field(default=None, max_length=100)
 
 
 class AliasCreate(BaseModel):
-    alias: str
+    alias: str = Field(max_length=200)
 
 
 class SkillResponse(BaseModel):
@@ -68,10 +68,10 @@ class UserResponse(BaseModel):
 
 
 class JobDescriptionCreate(BaseModel):
-    raw_text: str
-    title: str | None = None
-    company: str | None = None
-    source_url: str | None = None
+    raw_text: str = Field(max_length=100000)
+    title: str | None = Field(default=None, max_length=300)
+    company: str | None = Field(default=None, max_length=300)
+    source_url: str | None = Field(default=None, max_length=2000)
 
 
 class ApplicationUpdate(BaseModel):
@@ -79,7 +79,7 @@ class ApplicationUpdate(BaseModel):
 
     status: ApplicationStatus | None = None
     applied_on: date | None = None
-    notes: str | None = None
+    notes: str | None = Field(default=None, max_length=10000)
     # Must include a time zone (e.g. "2026-10-05T09:30:00Z"); null clears it.
     next_interview_at: datetime | None = None
 
@@ -332,9 +332,9 @@ class EvidenceCreate(BaseModel):
     # Validated against the real EvidenceType enum by Pydantic itself: a bad value is a
     # 422 shape error before any route code runs, same idea as StatusUpdate.status below.
     evidence_type: EvidenceType
-    title: str
-    description: str | None = None
-    url: str | None = None
+    title: str = Field(max_length=300)
+    description: str | None = Field(default=None, max_length=10000)
+    url: str | None = Field(default=None, max_length=2000)
     work_experience_id: int | None = None
     project_id: int | None = None
     education_id: int | None = None
@@ -367,10 +367,10 @@ class EvidenceResponse(BaseModel):
 
 
 class ProjectCreate(BaseModel):
-    name: str
-    role: str | None = None
-    description: str | None = None
-    url: str | None = None
+    name: str = Field(max_length=300)
+    role: str | None = Field(default=None, max_length=300)
+    description: str | None = Field(default=None, max_length=10000)
+    url: str | None = Field(default=None, max_length=2000)
     start_date: date | None = None
     end_date: date | None = None
 
@@ -389,11 +389,11 @@ class ProjectResponse(BaseModel):
 
 
 class WorkExperienceCreate(BaseModel):
-    company: str
-    role: str
+    company: str = Field(max_length=300)
+    role: str = Field(max_length=300)
     start_date: date
     end_date: date | None = None  # None means "current job"
-    description: str | None = None
+    description: str | None = Field(default=None, max_length=10000)
 
 
 class WorkExperienceResponse(BaseModel):
@@ -461,12 +461,12 @@ class ProfileDraftsResponse(BaseModel):
 
 
 class EducationCreate(BaseModel):
-    institution: str
-    degree: str | None = None
-    field_of_study: str | None = None
+    institution: str = Field(max_length=300)
+    degree: str | None = Field(default=None, max_length=300)
+    field_of_study: str | None = Field(default=None, max_length=300)
     start_date: date | None = None
     end_date: date | None = None
-    description: str | None = None
+    description: str | None = Field(default=None, max_length=10_000)
 
 
 class EducationResponse(BaseModel):
@@ -489,38 +489,38 @@ class EducationResponse(BaseModel):
 
 class EvidenceUpdate(BaseModel):
     evidence_type: EvidenceType | None = None
-    title: str | None = None
-    description: str | None = None
-    url: str | None = None
+    title: str | None = Field(default=None, max_length=300)
+    description: str | None = Field(default=None, max_length=10000)
+    url: str | None = Field(default=None, max_length=2000)
     work_experience_id: int | None = None
     project_id: int | None = None
     education_id: int | None = None
 
 
 class ProjectUpdate(BaseModel):
-    name: str | None = None
-    role: str | None = None
-    description: str | None = None
-    url: str | None = None
+    name: str | None = Field(default=None, max_length=300)
+    role: str | None = Field(default=None, max_length=300)
+    description: str | None = Field(default=None, max_length=10000)
+    url: str | None = Field(default=None, max_length=2000)
     start_date: date | None = None
     end_date: date | None = None
 
 
 class WorkExperienceUpdate(BaseModel):
-    company: str | None = None
-    role: str | None = None
+    company: str | None = Field(default=None, max_length=300)
+    role: str | None = Field(default=None, max_length=300)
     start_date: date | None = None
     end_date: date | None = None
-    description: str | None = None
+    description: str | None = Field(default=None, max_length=10000)
 
 
 class EducationUpdate(BaseModel):
-    institution: str | None = None
-    degree: str | None = None
-    field_of_study: str | None = None
+    institution: str | None = Field(default=None, max_length=300)
+    degree: str | None = Field(default=None, max_length=300)
+    field_of_study: str | None = Field(default=None, max_length=300)
     start_date: date | None = None
     end_date: date | None = None
-    description: str | None = None
+    description: str | None = Field(default=None, max_length=10000)
 
 
 class EvidenceLinkCreate(BaseModel):
@@ -645,8 +645,8 @@ class CVStatusResponse(BaseModel):
 class LearningResourceCreate(BaseModel):
     # Validated against the real LearningMode enum by Pydantic itself (bad value -> 422).
     mode: LearningMode
-    title: str
-    url: str
+    title: str = Field(max_length=300)
+    url: str = Field(max_length=2_000)
 
 
 class LearningResourceResponse(BaseModel):

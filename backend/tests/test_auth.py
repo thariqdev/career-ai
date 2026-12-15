@@ -166,3 +166,19 @@ def test_an_account_without_a_password_cannot_log_in(client: TestClient, engine:
     response = client.post("/auth/login", json={"email": "me@career-ai.local", "password": ""})
 
     assert response.status_code == 401
+
+
+@pytest.mark.parametrize(
+    "password",
+    ["        ", "aaaaaaaa", "password", "Password123", "123456789", "thariq@example.com"],
+)
+def test_easy_to_guess_passwords_are_refused(client: TestClient, password: str) -> None:
+    response = _signup(client, password=password)
+    assert response.status_code == 422
+    assert "too easy" in response.json()["detail"] or "8 to 128" in response.json()["detail"]
+
+
+def test_a_new_password_that_is_too_easy_is_refused_when_changing_it(client: TestClient) -> None:
+    _signup(client)
+    response = client.post("/auth/change-password", json={"current_password": PASSWORD, "new_password": "qwerty123"})
+    assert response.status_code == 422 and "too easy" in response.json()["detail"]

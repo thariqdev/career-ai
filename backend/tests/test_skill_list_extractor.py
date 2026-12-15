@@ -91,3 +91,51 @@ def test_no_key_uses_the_skill_list_extractor_with_the_real_taxonomy(
     assert isinstance(extractor, SkillListExtractor)
     found = extractor.extract_requirements("Need Postgres experience.")
     assert [item.text for item in found.requirements] == ["Postgres"]
+
+
+# --- look-alikes, longest name, negation (QA round 1) --------------------------------------
+
+from app.ai.providers.skill_list_extractor import SkillListExtractor as _Extractor  # noqa: E402
+
+
+def _found(text: str, *names: str) -> list[str]:
+    result = _Extractor({name: [name] for name in names}).extract_requirements(text)
+    return [requirement.text for requirement in result.requirements]
+
+
+def test_react_inside_react_native_is_not_a_second_skill() -> None:
+    assert _found("We build apps with React Native.", "React", "React Native") == ["React Native"]
+    assert _found("React Native and also React for the web", "React", "React Native") == ["React Native", "React"]
+
+
+@pytest.mark.parametrize("text", ["Join our R&D team", "Costs ~C$50k", "C-level support", "go-to-market lead"])
+def test_a_short_skill_glued_to_other_symbols_is_not_found(text: str) -> None:
+    assert _found(text, "R", "C", "Go") == []
+
+
+def test_short_skills_still_match_in_normal_use() -> None:
+    assert _found("Use C/C++ and Go; R experience a plus", "R", "C", "C++", "Go") == ["C", "C++", "Go", "R"]
+
+
+def test_everyday_words_need_their_exact_spelling() -> None:
+    assert _found("Our spring release will swift ship", "Spring", "Swift") == []
+    assert _found("Spring Boot and Swift experience", "Spring", "Swift") == ["Spring", "Swift"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["The role is not about Java at all", "No Java experience needed", "Work without Java"],
+)
+def test_a_negated_mention_is_not_a_requirement(text: str) -> None:
+    assert _found(text, "Java") == []
+
+
+def test_negation_only_covers_its_own_clause_and_can_be_overridden() -> None:
+    assert _found("No degree needed, Java required", "Java") == ["Java"]
+    assert _found("Docker yes, not Kubernetes", "Docker", "Kubernetes") == ["Docker"]
+    assert _found("We need not only Java but also Go", "Java", "Go") == ["Java", "Go"]
+    assert _found("No Java at the front desk. Java required for the backend.", "Java") == ["Java"]
+
+
+def test_a_posting_repeating_one_word_thousands_of_times_is_fast() -> None:
+    assert _found("Python " * 50_000, "Python", "Java") == ["Python"]

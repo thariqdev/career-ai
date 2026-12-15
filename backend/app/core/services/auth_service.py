@@ -35,6 +35,7 @@ from app.core.exceptions import (
     InvalidCredentialsError,
     InvalidEmailError,
     InvalidResetLinkError,
+    TooEasyPasswordError,
     WeakPasswordError,
     WrongCurrentPasswordError,
 )
@@ -89,9 +90,28 @@ def verify_password(password: str, stored: str | None) -> bool:
 _DUMMY_HASH = hash_password("not-a-real-password")  # checked for unknown emails (same timing)
 
 
-def check_new_password(password: str) -> None:
+# A small block-list of the passwords everyone tries first (8+ characters, so they pass the
+# length rule). Not a full dictionary: it only stops the obvious ones.
+_COMMON_PASSWORDS = {
+    "password", "password1", "password12", "password123", "passw0rd", "p@ssw0rd", "12345678",
+    "123456789", "1234567890", "11111111", "00000000", "qwerty123", "qwertyui", "qwertyuiop",
+    "iloveyou", "letmein123", "welcome1", "welcome123", "admin123", "abc12345", "abcd1234",
+    "football", "baseball", "monkey123", "dragon123", "changeme", "changeme123",
+}
+
+
+def check_new_password(password: str, email: str | None = None) -> None:
     if not MIN_PASSWORD_CHARS <= len(password) <= MAX_PASSWORD_CHARS:
         raise WeakPasswordError(MIN_PASSWORD_CHARS, MAX_PASSWORD_CHARS)
+    plain = password.strip().lower()
+    if not plain:
+        raise TooEasyPasswordError("it is only spaces")
+    if len(set(plain)) == 1:
+        raise TooEasyPasswordError("it is one character repeated")
+    if plain in _COMMON_PASSWORDS:
+        raise TooEasyPasswordError("it is one of the most common passwords")
+    if email and plain in (normalize_email(email), normalize_email(email).split("@")[0]):
+        raise TooEasyPasswordError("it is your email")
 
 
 def find_user(db: Session, email: str) -> User | None:
@@ -103,7 +123,7 @@ def sign_up(db: Session, email: str, password: str, full_name: str | None = None
     clean = normalize_email(email)
     if not _EMAIL.match(clean):
         raise InvalidEmailError()
-    check_new_password(password)
+    check_new_password(password, clean)
     if find_user(db, clean) is not None:
         raise EmailTakenError()
     name = (full_name or "").strip() or None
@@ -194,7 +214,7 @@ def request_reset(db: Session, email: str) -> tuple[User, str] | None:
 
 
 def _set_password(db: Session, user: User, new_password: str) -> None:
-    check_new_password(new_password)
+    check_new_password(new_password, user.email)
     user.password_hash = hash_password(new_password)
     user.failed_logins = 0
     user.locked_until = None
@@ -247,7 +267,7 @@ def claim_built_in_user(db: Session, email: str, password: str, full_name: str |
     other = find_user(db, clean)
     if other is not None and other.id != user.id:
         raise EmailTakenError()
-    check_new_password(password)
+    check_new_password(password, clean)
     user.email = clean
     user.password_hash = hash_password(password)
     if full_name and full_name.strip():

@@ -198,6 +198,13 @@ class DuplicateJobDescriptionError(DomainError):
         )
 
 
+class EmptyJobDescriptionError(DomainError):
+    """A job posting with no text at all (or only spaces and blank lines)."""
+
+    def __init__(self) -> None:
+        super().__init__("Paste the job posting's text first.")
+
+
 class EmptyQuestionError(DomainError):
     """The assistant was asked an empty question."""
 
@@ -307,6 +314,14 @@ class EmailTakenError(DomainError):
 class WeakPasswordError(DomainError):
     def __init__(self, minimum: int, maximum: int) -> None:
         super().__init__(f"Use a password of {minimum} to {maximum} characters.")
+
+
+class TooEasyPasswordError(DomainError):
+    """Long enough, but trivially guessable (blank, one repeated character, a well-known
+    password, or the email itself)."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(f"That password is too easy to guess: {reason}. Pick something less common.")
 
 
 class AccountLockedError(DomainError):
