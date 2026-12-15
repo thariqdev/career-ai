@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { apiDelete, apiGet, apiPatch, apiPost, ApiError } from "@/lib/api";
 import { Button, Card, EmptyState, FieldError, Page, SectionHeading, inputClasses, invalidClasses } from "@/components/ui";
 import { validateEntry } from "@/lib/draftValidation";
@@ -54,6 +54,8 @@ function ProfileSection<T extends Item>({
   // The record being edited, or null when the form adds a new one.
   const [editing, setEditing] = useState<T | null>(null);
   const confirm = useConfirm();
+  // The form sits below the list, so Edit scrolls it into view (else nothing seems to happen).
+  const formRef = useRef<HTMLFormElement>(null);
   // Problems found when the button is clicked, per box (shown under each box).
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
@@ -72,6 +74,7 @@ function ProfileSection<T extends Item>({
     setEditing(item);
     setError(null);
     setFieldErrors({});
+    formRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
   }
 
   function cancelEdit() {
@@ -176,6 +179,7 @@ function ProfileSection<T extends Item>({
       )}
 
       <form
+        ref={formRef}
         noValidate
         onSubmit={handleAdd}
         className="mt-4 grid gap-3 rounded-lg border border-line bg-ground/50 p-4 sm:grid-cols-2"

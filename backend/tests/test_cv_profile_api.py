@@ -320,3 +320,18 @@ def test_projects_survive_a_long_tagline_and_a_continued_heading(client: TestCli
     ]
     # Page 2 no longer leaks into Education, and Training ends it.
     assert [e["institution"] for e in body["educations"]] == ["Example College"]
+
+
+def test_a_dash_inside_the_role_is_not_the_company(client: TestClient) -> None:
+    cv = """Jane Doe
+Experience
+Software Engineer – Full Stack | Evoqins Pvt Ltd Sept 2024 – Aug 2026
+- Built things.
+Backend Engineer at Acme | Remote 2022 - 2024
+- Built more.
+"""
+    body = _drafts(client, cv)
+    assert [(w["company"], w["role"]) for w in body["work_experiences"]] == [
+        ("Evoqins Pvt Ltd", "Software Engineer – Full Stack"),
+        ("Acme", "Backend Engineer"),
+    ]

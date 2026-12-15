@@ -377,8 +377,41 @@ class ProfileDrafts:
     projects: list[ProjectDraft]
 
 
+_PIPE_SPLIT = re.compile(r"\s*[|•·]\s*")
+_DASH_IN_SEGMENT = re.compile(r"[–—]|\s-\s")
+_AT_IN_SEGMENT = re.compile(r"\bat\b|@", re.IGNORECASE)
+
+
+def _role_with_specialty(header: list[str]) -> tuple[str, str] | None:
+    """(company, role) for "Software Engineer – Full Stack | Evoqins Pvt Ltd".
+
+    A pipe separates the role from the company, so a dash INSIDE the role's side is part
+    of the role ("Full Stack" is not the company). Only when another "|" part exists to be
+    the company, and the role's side has no "at"/"@" ("Engineer at Acme | Remote").
+    """
+    groups = [
+        _strong_parts([seg])
+        for line in header
+        for seg in _PIPE_SPLIT.split(_URL.sub(" ", line))
+        if seg.strip()
+    ]
+    segments = [seg for line in header for seg in _PIPE_SPLIT.split(_URL.sub(" ", line)) if seg.strip()]
+    for gi, (group, seg) in enumerate(zip(groups, segments)):
+        role_at = next((k for k, p in enumerate(group) if _ROLE_WORDS.search(p)), None)
+        if role_at is None or _AT_IN_SEGMENT.search(seg) or not _DASH_IN_SEGMENT.search(seg):
+            continue
+        tail = [p for p in group[role_at + 1:] if not _ROLE_WORDS.search(p)]
+        company = next((p for gj, g in enumerate(groups) if gj != gi for p in g if not _ROLE_WORDS.search(p)), None)
+        if tail and company:
+            return company, " – ".join([group[role_at], *tail])
+    return None
+
+
 def _work(entry: _Entry) -> tuple[str | None, str | None, bool]:
     """(company, role, used_below): used_below means the line under the dates was taken."""
+    split = _role_with_specialty(entry.header)
+    if split is not None:
+        return split[0], split[1], False
     parts = _strong_parts(entry.header)
     if len(parts) == 1 and "," in parts[0]:
         parts = _comma_parts(parts[0])  # "Backend Intern, Globex"
