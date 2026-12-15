@@ -172,7 +172,7 @@ career-ai/
     │   │   │   ├── interview_prep_service.py ← interview_prep() (read-only, fixed templates, current proof)
     │   │   │   ├── job_description_service.py ← delete_job_description(), delete_requirement() (each with its own history only)
     │   │   │   ├── learning_path_service.py ← learning_paths() (4 steps, done/current/todo, read-only)
-    │   │   │   ├── export_service.py ← export_all() (read-only backup of one user's data + shared taxonomy)
+    │   │   │   ├── export_service.py ← export_all() (read-only backup of one user's data, including their own skills)
     │   │   │   ├── application_service.py ← update_application() (status, applied-on date, note; PATCH rules)
     │   │   │   ├── suggestion_service.py ← suggest() (catalogue skills a text mentions that aren't saved; read-only)
     │   │   │   ├── cv_profile_service.py ← read_drafts() (CV text -> draft projects/work/education; read-only)
@@ -471,7 +471,7 @@ Added 2026-09-25 — the first HTTP layer. No schema change, no auth, no user sc
 | any other `DomainError` subclass | 400 |
 
   Subclasses of a mapped error inherit its status (the handler walks the class hierarchy).
-- **No auth yet, and skills are a shared taxonomy, not user-scoped** — so these endpoints take no user identity. Auth must be added before any deployment (`ARCHITECTURE.md` §16).
+- **(Historical: written before auth and before per-account skills, see the 2026-12-15 update at the end.) No auth yet, and skills were a shared taxonomy** — so these endpoints take no user identity. Auth must be added before any deployment (`ARCHITECTURE.md` §16).
 - **Tests** (`tests/test_skills_api.py`) use `TestClient` with `app.dependency_overrides[get_db]` → in-memory SQLite (`StaticPool` + `check_same_thread=False`, needed because `TestClient` runs the app in another thread; override cleared after every test).
 - **Still pending:** endpoints for everything else (`/experience`, `/projects`, `/job-descriptions`, `/comparisons`, `/learning`), skill rename/delete and `GET /skills/{id}`, and any endpoint that uses `verification_service` / `comparison_service`.
 
@@ -1527,7 +1527,7 @@ Added 2026-10-02. `skill_service.merge_skills(db, source, target)` folds a dupli
   - **saved links:** an exact duplicate (same mode and URL) is dropped, and the target's own copy is kept
   - **claims:** `SkillMergeConflictError` (409). Choosing which status and proof win is the user's judgment. Since task 48 the message tells the user to remove the unwanted claim first (`DELETE /user-skills/{id}`), then merge.
 - **Other refusals:** merging into itself raises `SkillMergeIntoItselfError` (422); an unknown source or target returns 404 from the route.
-- **Covers every user's rows**, because skills are a shared taxonomy. The claim conflict is checked per user, so two different users' claims are not a conflict. The `uq_user_skill` constraint backs the claim rule in the database too.
+- **Covers every user's rows**, (historical: skills are per-account since 2026-12-15). The claim conflict is checked per user, so two different users' claims are not a conflict. The `uq_user_skill` constraint backs the claim rule in the database too.
 - **Order matters:** moves and drops are flushed, then the source is expired and deleted, so deleting the now-empty skill touches no child row. Then `add_alias`, then the target is expired so its collections reload.
 - **API:** `POST /skills/{source_id}/merge-into/{target_id}` (no body) returns the target `SkillResponse`.
 - **Frontend:** new `components/MergeSkillControl.tsx`, placed above "Delete skill" on the Skill page.
@@ -2402,7 +2402,7 @@ Added 2026-10-10. This is the user's request to learn RAG by building it; the te
     - **job:** application, match %, and the proven / on-CV / missing lists
     - **gap:** one per missing skill per job
     - **evidence, project, work, education**
-  - Only the user's own records are used (skills are the shared taxonomy). `job_label` mirrors the frontend's `jobLabel`.
+  - Only the user's own records are used (skills are per-account). `job_label` mirrors the frontend's `jobLabel`.
 - **`app/rag/bm25.py`:** BM25 Okapi **from scratch** (k1 = 1.5, b = 0.75, idf = ln((N − n + 0.5)/(n + 0.5) + 1)).
   - `tokenize` lowercases, keeps `c++`/`c#`/`node.js`, and drops a short stop-word list.
   - `BM25Index(texts).search(query, top_k)` returns positive-score hits, best first.

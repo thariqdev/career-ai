@@ -183,7 +183,7 @@ Expected response:
 }
 ```
 
-Skills endpoints (skills are a shared taxonomy; there is no authentication yet):
+Skills endpoints (each account has its own skills; log in first):
 
 | Endpoint | Purpose |
 |----------|---------|
