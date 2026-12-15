@@ -10,6 +10,7 @@ from sqlalchemy import Engine, create_engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from tests.helpers import default_user
 from app import demo
 from app.core.exceptions import AmbiguousSkillMatchError
 from app.core.services import match_service, skill_service
@@ -34,7 +35,7 @@ def engine() -> Iterator[Engine]:
 def _add_skills(engine: Engine, names: list[str]) -> None:
     with Session(engine, autoflush=False) as db:
         for name in names:
-            skill_service.add_alias(db, skill_service.create_skill(db, name), f"{name.lower()}-lang")
+            skill_service.add_alias(db, skill_service.create_skill(db, default_user(db), name), f"{name.lower()}-lang")
         db.commit()
 
 
@@ -71,7 +72,7 @@ def test_the_job_list_uses_a_handful_of_queries_however_many_skills_exist(engine
 def test_sharing_the_context_gives_exactly_the_same_matches(engine: Engine) -> None:
     _add_skills(engine, EXTRA)
     with Session(engine, autoflush=False) as db:
-        python = skill_service.resolve_skill(db, "Python")
+        python = skill_service.resolve_skill(db, default_user(db), "Python")
         skill_service.add_alias(db, python, "py3")
         db.commit()
         user = get_or_create_default_user(db)
@@ -86,15 +87,15 @@ def test_sharing_the_context_gives_exactly_the_same_matches(engine: Engine) -> N
 def test_the_index_resolves_exactly_like_resolve_skill(engine: Engine) -> None:
     _add_skills(engine, EXTRA)
     with Session(engine, autoflush=False) as db:
-        go = skill_service.resolve_skill(db, "Go")
-        db.add(SkillAlias(skill_id=skill_service.resolve_skill(db, "Rust").id, alias="go-lang"))  # an ambiguous spelling
+        go = skill_service.resolve_skill(db, default_user(db), "Go")
+        db.add(SkillAlias(skill_id=skill_service.resolve_skill(db, default_user(db), "Rust").id, alias="go-lang"))  # an ambiguous spelling
         db.flush()
-        index = skill_service.SkillIndex(db)
+        index = skill_service.SkillIndex(db, default_user(db))
         for text in ["Python", "  python ", "PY3", "rust-lang", "Unknown", "", "Go", "FastAPI"]:
-            assert index.resolve(text) == skill_service.resolve_skill(db, text), text
+            assert index.resolve(text) == skill_service.resolve_skill(db, default_user(db), text), text
         with pytest.raises(AmbiguousSkillMatchError):
-            skill_service.resolve_skill(db, "go-lang")
+            skill_service.resolve_skill(db, default_user(db), "go-lang")
         with pytest.raises(AmbiguousSkillMatchError):
             index.resolve("go-lang")
-        assert index.terms == skill_service.skill_terms(db)
+        assert index.terms == skill_service.skill_terms(db, default_user(db))
         assert go is not None

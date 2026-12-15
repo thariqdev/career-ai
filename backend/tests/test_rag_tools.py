@@ -9,6 +9,7 @@ from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
+from tests.helpers import default_user
 from app.db.models import CVSkillPresence, Skill, User, UserSkill
 from app.rag import tools
 from app.rag.evaluate import fill_fixture
@@ -36,7 +37,7 @@ def user(db: Session) -> User:
 
 
 def test_skills_without_proof_lists_claimed_and_cv_only_skills(db: Session, user: User) -> None:
-    cv_only = Skill(name="Rust")
+    cv_only = Skill(user_id=default_user(db).id, name="Rust")
     db.add(cv_only)
     db.flush()
     db.add(CVSkillPresence(user=user, skill_id=cv_only.id, present=True))

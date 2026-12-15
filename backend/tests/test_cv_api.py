@@ -15,6 +15,7 @@ from sqlalchemy import Engine, create_engine, func, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
+from tests.helpers import default_user
 from app.core.services import cv_import_service, skill_service
 from app.db.models import CVSkillPresence, Skill, User, UserSkill
 from app.dependencies import get_db
@@ -54,8 +55,8 @@ def client(engine: Engine) -> Iterator[TestClient]:
 def skills(engine: Engine) -> dict[str, int]:
     """Python, Java, Docker, and PostgreSQL with the alias Postgres."""
     with Session(engine, autoflush=False) as db:
-        ids = {name: skill_service.create_skill(db, name).id for name in ["Python", "Java", "Docker"]}
-        postgres = skill_service.create_skill(db, "PostgreSQL")
+        ids = {name: skill_service.create_skill(db, default_user(db), name).id for name in ["Python", "Java", "Docker"]}
+        postgres = skill_service.create_skill(db, default_user(db), "PostgreSQL")
         skill_service.add_alias(db, postgres, "Postgres")
         ids["PostgreSQL"] = postgres.id
         db.commit()

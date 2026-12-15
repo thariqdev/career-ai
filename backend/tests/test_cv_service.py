@@ -10,6 +10,7 @@ import pytest
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 
+from tests.helpers import default_user
 from app.core.services import cv_service, skill_service
 from app.core.services.cv_service import CVStatus
 from app.db.models import CVSkillPresence, Skill, User, UserSkill
@@ -34,7 +35,7 @@ def _user(db: Session, email: str = "dev@example.com") -> User:
 
 
 def _skill(db: Session, name: str = "Docker") -> Skill:
-    skill = skill_service.create_skill(db, name)
+    skill = skill_service.create_skill(db, default_user(db), name)
     return skill
 
 

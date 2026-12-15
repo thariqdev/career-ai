@@ -205,7 +205,7 @@ def list_suggestions(
     job_description = _get_owned_job_description(db, job_description_id, user)
     return [
         SkillSuggestionResponse.from_suggestion(s)
-        for s in suggestion_service.suggest(db, job_description.raw_text)
+        for s in suggestion_service.suggest(db, user, job_description.raw_text)
     ]
 
 

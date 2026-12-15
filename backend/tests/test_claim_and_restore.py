@@ -126,10 +126,12 @@ def test_a_backup_restores_into_a_new_account_next_to_other_people(monkeypatch: 
         assert restored.status_code == 200, restored.json()
         assert len(me_live.get("/job-descriptions").json()) == 3
         with Session(live) as db:
-            names = list(db.scalars(select(Skill.name)))
-            assert len(names) == len(set(names)) == skills_before  # reused, never duplicated
+            mine_now = list(db.scalars(select(Skill.name).join(User, User.id == Skill.user_id).where(User.email == "me@example.com")))
+            assert len(mine_now) == len(set(mine_now))  # never duplicated inside your list
+            assert db.scalar(select(func.count()).select_from(Skill)) == skills_before + len(mine_now)  # other's list untouched
             assert db.scalar(select(func.count()).select_from(UserSkill)) == other_claims * 2
-            assert db.scalar(select(SkillAlias).where(SkillAlias.alias == "py3")) is None  # other uses Python
+            owners = list(db.scalars(select(User.email).join(Skill, Skill.user_id == User.id).join(SkillAlias, SkillAlias.skill_id == Skill.id).where(SkillAlias.alias == "py3")))
+            assert owners == ["me@example.com"]  # the other person's Python gets no nickname
         again = me_live.post("/import", files={"file": ("b.json", json.dumps(backup), "application/json")})
         assert again.status_code == 409  # your account isn't empty any more
     finally:

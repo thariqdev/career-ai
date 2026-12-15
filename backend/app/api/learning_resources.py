@@ -22,8 +22,8 @@ from app.dependencies import get_current_user, get_db
 router = APIRouter(tags=["learning-resources"])
 
 
-def _get_skill(db: Session, skill_id: int) -> Skill:
-    skill = skill_service.get_skill(db, skill_id)
+def _get_skill(db: Session, user: User, skill_id: int) -> Skill:
+    skill = skill_service.get_skill(db, user, skill_id)
     if skill is None:
         raise HTTPException(status_code=404, detail=f"Skill {skill_id} not found.")
     return skill
@@ -33,7 +33,7 @@ def _get_skill(db: Session, skill_id: int) -> Skill:
 def read_learning_resources(
     skill_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ) -> SkillLearningResourcesResponse:
-    skill = _get_skill(db, skill_id)
+    skill = _get_skill(db, user, skill_id)
     saved = learning_service.list_resources(db, user, skill)
     return SkillLearningResourcesResponse(
         skill_id=skill.id,
@@ -63,7 +63,7 @@ def add_learning_resource(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> LearningResource:
-    skill = _get_skill(db, skill_id)
+    skill = _get_skill(db, user, skill_id)
     resource = learning_service.add_resource(db, user, skill, payload.mode, payload.title, payload.url)
     db.commit()
     return resource

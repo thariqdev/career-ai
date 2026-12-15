@@ -10,8 +10,10 @@ a fresh start, and every entry expires on its own. The table is capped so a floo
 emails can't use up memory.
 
 Limit: the address is the one the server sees. Behind a proxy that hides visitors' addresses
-(everyone shows as the proxy), all visitors share one key, which is the old per-account
-behaviour. Proxy headers are deliberately NOT trusted here: a guesser could invent them.
+(everyone shows as the proxy), all visitors share one key, so a stranger could lock that
+shared key. Proxy headers are deliberately NOT trusted here: a guesser could invent them.
+Instead, a browser the owner has logged in from before carries a "remembered device" cookie
+(LoginDevice) and may still log in with the right password during a lock (auth_service.log_in).
 """
 
 import threading
@@ -44,13 +46,17 @@ def _stale(entry: dict, now: datetime) -> bool:
     return (locked is None or locked <= now) and now - entry["last"] > _FORGET_AFTER
 
 
-def check(email: str, client: str) -> None:
-    """Raises AccountLockedError while this email is locked for this address."""
+def is_locked(email: str, client: str) -> bool:
     now = _now()
     with _lock:
         entry = _entries.get((email, client))
-        if entry and entry["locked_until"] and entry["locked_until"] > now:
-            raise AccountLockedError(LOCK_MINUTES)
+        return bool(entry and entry["locked_until"] and entry["locked_until"] > now)
+
+
+def check(email: str, client: str) -> None:
+    """Raises AccountLockedError while this email is locked for this address."""
+    if is_locked(email, client):
+        raise AccountLockedError(LOCK_MINUTES)
 
 
 def record_failure(email: str, client: str) -> None:

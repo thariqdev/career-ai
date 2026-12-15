@@ -70,7 +70,7 @@ def _skills_without_proof(db: Session, user: User) -> Chunk:
         )
     )
     claimed, cv_only = [], []
-    for skill in db.scalars(select(Skill).order_by(Skill.name)):
+    for skill in db.scalars(select(Skill).where(Skill.user_id == user.id).order_by(Skill.name)):
         claim = claims.get(skill.id)
         if claim is not None and claim.status != VerificationStatus.VERIFIED and not claim.evidence_links:
             claimed.append(skill.name)
@@ -114,7 +114,7 @@ def _job_gaps(db: Session, user: User, job: str | None) -> Chunk:
     if job and not chosen:
         lines = (f"No job matches \"{job}\". Your jobs: {_join([job_label(j) for j in jobs])}.",)
         return _note("job_gaps", "Missing skills per job", lines, "/job-descriptions")
-    known = known_skill_names(db)
+    known = known_skill_names(db, user)
     found = note_cache.matches(db, user)  # computed once per data version (stage 83)
     lines = tuple(
         f"Missing for {job_label(j)}: {describe([item.name for item in found[j.id].missing], known)}."
@@ -127,7 +127,7 @@ def _job_gaps(db: Session, user: User, job: str | None) -> Chunk:
 
 def _learn_first(db: Session, user: User) -> Chunk:
     needed: dict[str, list[str]] = {}
-    known = known_skill_names(db)
+    known = known_skill_names(db, user)
     found = note_cache.matches(db, user)
     for j in _jobs(db, user):
         for name in split_known([item.name for item in found[j.id].missing], known)[0]:

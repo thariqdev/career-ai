@@ -12,6 +12,7 @@ from sqlalchemy import Engine, create_engine, func, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
+from tests.helpers import default_user
 from app.core.services import skill_service
 from app.db.models import (
     CVSkillPresence,
@@ -75,9 +76,9 @@ def client(engine: Engine, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClie
 def filled(client: TestClient, engine: Engine) -> dict:
     """One of everything for the current user, plus another user's private rows."""
     with Session(engine, autoflush=False) as db:
-        python_id = skill_service.create_skill(db, "Python", "Languages").id
-        docker_id = skill_service.create_skill(db, "Docker").id
-        skill_service.add_alias(db, skill_service.get_skill(db, python_id), "py")
+        python_id = skill_service.create_skill(db, default_user(db), "Python", "Languages").id
+        docker_id = skill_service.create_skill(db, default_user(db), "Docker").id
+        skill_service.add_alias(db, skill_service.get_skill(db, default_user(db), python_id), "py")
         db.commit()
 
     project_id = client.post("/projects", json={"name": "FundsApp", "start_date": "2025-01-01"}).json()["id"]

@@ -140,7 +140,7 @@ def seed(db: Session) -> dict[str, int]:
             job.next_interview_at = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0) + timedelta(days=3)
         db.add(job)
         db.flush()
-        requirement_service.extract_requirements(db, job, SkillListExtractor(skill_service.skill_terms(db)))
+        requirement_service.extract_requirements(db, job, SkillListExtractor(skill_service.skill_terms(db, user)))
         comparison_service.compare_job_description(db, job)
     db.commit()
     return {"skills": len(claims), "jobs": len(DEMO_JOBS)}

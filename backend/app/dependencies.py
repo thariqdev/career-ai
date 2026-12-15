@@ -32,6 +32,7 @@ def get_db() -> Generator[Session, None, None]:
 
 
 SESSION_COOKIE = "career_ai_session"
+DEVICE_COOKIE = "career_ai_device"  # a remembered browser (see LoginDevice)
 
 # Test seam ONLY: the test suite sets this to True (tests/conftest.py) so the hundreds of
 # tests written before accounts keep running as the old built-in user. It is never read
@@ -61,7 +62,9 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
     return user
 
 
-def get_requirement_extractor(db: Session = Depends(get_db)) -> RequirementExtractor:
+def get_requirement_extractor(
+    user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> RequirementExtractor:
     """Claude if ANTHROPIC_API_KEY is set; else the skill-list matcher plus local Ollama
     if OLLAMA_MODEL is set; else the deterministic skill-list matcher alone.
 
@@ -78,8 +81,8 @@ def get_requirement_extractor(db: Session = Depends(get_db)) -> RequirementExtra
         ai = OllamaRequirementExtractor(
             ollama_model(), base_url=os.getenv("OLLAMA_BASE_URL") or DEFAULT_BASE_URL
         )
-        return CombinedRequirementExtractor(skill_service.skill_terms(db), ai)
-    return SkillListExtractor(skill_service.skill_terms(db))
+        return CombinedRequirementExtractor(skill_service.skill_terms(db, user), ai)
+    return SkillListExtractor(skill_service.skill_terms(db, user))
 
 
 def ollama_model() -> str | None:

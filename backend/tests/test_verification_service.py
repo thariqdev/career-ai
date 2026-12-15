@@ -39,7 +39,9 @@ def _make_evidence(user: User, title: str = "FundsApp repo") -> Evidence:
 @pytest.fixture()
 def user_skill(session: Session) -> UserSkill:
     user = User(email="dev@example.com")
-    us = UserSkill(user=user, skill=Skill(name="Python"))
+    session.add(user)
+    session.flush()
+    us = UserSkill(user=user, skill=Skill(user_id=user.id, name="Python"))
     session.add_all([user, us])
     session.commit()
     return us
@@ -88,7 +90,9 @@ def test_link_evidence_works_with_pending_objects_under_autoflush_false(
 ) -> None:
     """Freshly added, never-flushed objects have no ids yet; the service must cope."""
     user = User(email="dev@example.com")
-    us = UserSkill(user=user, skill=Skill(name="Python"))
+    session.add(user)
+    session.flush()
+    us = UserSkill(user=user, skill=Skill(user_id=user.id, name="Python"))
     evidence = _make_evidence(user)
     session.add_all([user, us, evidence])
 

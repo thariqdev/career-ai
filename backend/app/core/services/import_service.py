@@ -460,22 +460,20 @@ def restore(db: Session, user: User, raw: bytes) -> dict[str, int]:
         db.flush()
         return obj
 
-    # The dictionary is shared (stage 100): a backup skill that already exists under that name
-    # or a nickname is reused, not duplicated. Missing ones are created with their nicknames.
-    # An existing skill only gains the backup's nicknames when no other account uses it.
+    # Your skills are yours alone (stage 103): a backup skill that already exists under that
+    # name or a nickname is reused, not duplicated. Missing ones are created with their nicknames.
     skill: dict[int, Skill] = {}
     for s in file.skills:
-        existing = skill_service.resolve_skill(db, s.name)
+        existing = skill_service.resolve_skill(db, user, s.name)
         if existing is None:
-            skill[s.id] = flushed(Skill(name=s.name.strip(), category=s.category))
+            skill[s.id] = flushed(Skill(user_id=user.id, name=s.name.strip(), category=s.category))
         else:
             skill[s.id] = existing
-        if existing is None or not skill_service.used_by_another_account(db, existing, user):
-            for alias in s.aliases:
-                try:
-                    skill_service.add_alias(db, skill[s.id], alias.strip())
-                except SkillNameCollisionError:
-                    pass  # that spelling already names a skill (maybe this one): nothing to add
+        for alias in s.aliases:
+            try:
+                skill_service.add_alias(db, skill[s.id], alias.strip())
+            except SkillNameCollisionError:
+                pass  # that spelling already names a skill (maybe this one): nothing to add
 
     project = {
         p.id: flushed(

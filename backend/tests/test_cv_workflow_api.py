@@ -13,6 +13,7 @@ from sqlalchemy import Engine, create_engine, func, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
+from tests.helpers import default_user
 from app.core.services import skill_service
 from app.db.models import JobDescription, Skill, User, UserSkill
 from app.dependencies import get_db
@@ -94,7 +95,7 @@ def test_running_it_again_adds_nothing(client: TestClient) -> None:
 
 def test_existing_skills_and_claims_are_kept_as_they_are(client: TestClient, engine: Engine) -> None:
     with Session(engine, autoflush=False) as db:
-        python = skill_service.create_skill(db, "Python")
+        python = skill_service.create_skill(db, default_user(db), "Python")
         db.commit()
         python_id = python.id
     claim_id = client.post("/user-skills", json={"skill_id": python_id}).json()["id"]
@@ -127,8 +128,8 @@ def _job(client: TestClient, text: str) -> int:
 def test_match_splits_proven_on_cv_and_missing(client: TestClient, engine: Engine) -> None:
     _add_all(client, "Python, Docker and Git.")
     with Session(engine, autoflush=False) as db:
-        skill_service.create_skill(db, "Kubernetes")
-        skill_service.create_skill(db, "Go")
+        skill_service.create_skill(db, default_user(db), "Kubernetes")
+        skill_service.create_skill(db, default_user(db), "Go")
         db.commit()
     claims = {c["skill_id"]: c["id"] for c in client.get("/user-skills").json()}
     python_id = next(s["id"] for s in client.get("/skills").json() if s["name"] == "Python")

@@ -51,11 +51,11 @@ class Chunk:
     lines: tuple[str, ...] = ()  # tool results only: the answer as display lines (stage 74)
 
 
-def known_skill_names(db: Session) -> set[str]:
+def known_skill_names(db: Session, user: User) -> set[str]:
     """Lower-cased names and nicknames of every known skill: the catalogue's and the saved
     ones. The allow-list for gap names (stage 80)."""
     known = {term.lower() for skill in CATALOG for term in skill.terms}
-    for skill in db.scalars(select(Skill)):
+    for skill in db.scalars(select(Skill).where(Skill.user_id == user.id)):
         known.add(skill.name.lower())
         known.update(alias.alias.lower() for alias in skill.aliases)
     return known
@@ -90,8 +90,8 @@ def job_matches(db: Session, user: User) -> dict[int, "match_service.JobMatch"]:
 def build_chunks(db: Session, user: User, matches: dict | None = None) -> list[Chunk]:
     """The user's notes. `matches` (job id -> JobMatch) may be passed in when already
     computed (the note cache shares them with the exact-list tools, stage 83)."""
-    skills = list(db.scalars(select(Skill).order_by(Skill.name)))
-    known = known_skill_names(db)
+    skills = list(db.scalars(select(Skill).where(Skill.user_id == user.id).order_by(Skill.name)))
+    known = known_skill_names(db, user)
     claims = {c.skill_id: c for c in db.scalars(select(UserSkill).where(UserSkill.user_id == user.id))}
     on_cv = set(
         db.scalars(

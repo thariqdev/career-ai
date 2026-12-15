@@ -25,12 +25,13 @@ import re
 import secrets
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app.core import login_throttle
 from app.core.exceptions import (
     AccountClaimError,
+    AccountLockedError,
     EmailTakenError,
     InvalidCredentialsError,
     InvalidEmailError,
@@ -40,9 +41,11 @@ from app.core.exceptions import (
     WeakPasswordError,
     WrongCurrentPasswordError,
 )
-from app.db.models import AuthSession, PasswordReset, User
+from app.db.models import AuthSession, LoginDevice, PasswordReset, User
 
 SESSION_DAYS = 30
+DEVICE_DAYS = 365  # a remembered browser stays remembered this long
+MAX_DEVICES_PER_USER = 10
 MAX_FAILED_LOGINS = login_throttle.MAX_FAILED_LOGINS
 LOCK_MINUTES = login_throttle.LOCK_MINUTES
 RESET_MINUTES = 30  # a forgot-password link works this long, once
@@ -134,13 +137,20 @@ def sign_up(db: Session, email: str, password: str, full_name: str | None = None
     return user
 
 
-def log_in(db: Session, email: str, password: str, client: str = "") -> User:
+def log_in(db: Session, email: str, password: str, client: str = "", device_token: str | None = None) -> User:
     """The user for these credentials. Wrong ones raise InvalidCredentialsError (the same
     message for an unknown email); too many wrong tries from `client` raise
-    AccountLockedError, for known and unknown emails alike."""
+    AccountLockedError, for known and unknown emails alike.
+
+    A browser that already logged in as this user (its `device_token`) is not stopped by
+    that lock: a stranger's wrong guesses can't keep the owner out of their usual browser.
+    The password is still checked, and a wrong one still counts."""
     key = normalize_email(email)
-    login_throttle.check(key, client)
     user = find_user(db, email)
+    if login_throttle.is_locked(key, client) and not (
+        user is not None and is_known_device(db, user, device_token)
+    ):
+        raise AccountLockedError(LOCK_MINUTES)
     if user is None or user.password_hash is None:
         verify_password(password, _DUMMY_HASH)
         login_throttle.record_failure(key, client)
@@ -150,6 +160,49 @@ def log_in(db: Session, email: str, password: str, client: str = "") -> User:
         raise InvalidCredentialsError()
     login_throttle.record_success(key, client)
     return user
+
+
+# --- remembered browsers ------------------------------------------------------------------
+
+
+def is_known_device(db: Session, user: User, token: str | None) -> bool:
+    if not token:
+        return False
+    return db.scalar(
+        select(LoginDevice.id).where(LoginDevice.user_id == user.id, LoginDevice.token_hash == _token_hash(token))
+    ) is not None
+
+
+def remember_device(db: Session, user: User, current_token: str | None = None) -> str:
+    """Mark this browser as the user's usual one. Returns the cookie token: the browser's
+    own when it is already remembered (just refreshed), else a new one. Only the newest
+    MAX_DEVICES_PER_USER browsers are kept."""
+    if current_token and is_known_device(db, user, current_token):
+        db.execute(
+            update(LoginDevice)
+            .where(LoginDevice.token_hash == _token_hash(current_token))
+            .values(last_used_at=_now())
+        )
+        db.flush()
+        return current_token
+    token = secrets.token_urlsafe(32)
+    db.add(LoginDevice(user_id=user.id, token_hash=_token_hash(token)))
+    db.flush()
+    old = list(
+        db.scalars(
+            select(LoginDevice.id).where(LoginDevice.user_id == user.id).order_by(LoginDevice.id.desc()).offset(MAX_DEVICES_PER_USER)
+        )
+    )
+    if old:
+        db.execute(delete(LoginDevice).where(LoginDevice.id.in_(old)))
+        db.flush()
+    return token
+
+
+def end_all_devices(db: Session, user: User) -> None:
+    """Forget every remembered browser (the password changed or was reset)."""
+    db.execute(delete(LoginDevice).where(LoginDevice.user_id == user.id))
+    db.flush()
 
 
 def _token_hash(token: str) -> str:
@@ -221,6 +274,7 @@ def _set_password(db: Session, user: User, new_password: str) -> None:
     user.locked_until = None
     login_throttle.forget_email(normalize_email(user.email))  # the owner is back in
     end_all_sessions(db, user)  # every other device is logged out
+    end_all_devices(db, user)  # and none is trusted any more
 
 
 def reset_password(db: Session, token: str, new_password: str) -> User:

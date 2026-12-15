@@ -9,9 +9,11 @@ Design rules:
 - Lookups never create anything. resolve_skill only reads; an unknown technology
   stays unknown rather than becoming a skill (anti-hallucination rule).
 - The backend, not an LLM, owns the final mapping to a canonical Skill.
-- Skill names and aliases share ONE normalized namespace, and its uniqueness is
-  enforced here in the service because the schema does not enforce it (skills.name
-  is only case-sensitively unique; skill_aliases.alias has no constraint). A DB
+- Every account has its OWN skills (stage 103): each lookup here is scoped to one user,
+  so nobody sees or changes another account's skills.
+- Skill names and aliases share ONE normalized namespace PER ACCOUNT, and its uniqueness is
+  enforced here in the service because the schema does not enforce it (the database only
+  has a case-sensitive unique (user, name); skill_aliases.alias has no constraint). A DB
   unique index on a normalized column is a possible later hardening step.
 
 Conventions (same as verification_service): plain functions taking a Session, no
@@ -30,12 +32,10 @@ from app.core.exceptions import (
     SkillMergeConflictError,
     SkillMergeIntoItselfError,
     SkillNameCollisionError,
-    SkillSharedError,
 )
 from app.db.models import (
     CVSkillPresence,
     DismissedRequirement,
-    JobDescription,
     JobRequirement,
     LearningProgress,
     LearningResource,
@@ -56,8 +56,8 @@ def normalize_text(text: str) -> str:
     return " ".join(text.split()).casefold()
 
 
-def _matching_skills(db: Session, normalized: str) -> list[Skill]:
-    """Return the distinct Skills whose name or alias normalizes to `normalized`.
+def _matching_skills(db: Session, user_id: int, normalized: str) -> list[Skill]:
+    """Return the distinct Skills OF THIS ACCOUNT whose name or alias normalizes to `normalized`.
 
     Loads names and aliases and compares in Python: SQL cannot collapse internal
     whitespace portably, and this stays correct on both Postgres and SQLite. Fine
@@ -65,23 +65,23 @@ def _matching_skills(db: Session, normalized: str) -> list[Skill]:
     """
     db.flush()  # autoflush=False: make pending skills/aliases visible first
 
-    skills_by_id = {skill.id: skill for skill in db.scalars(select(Skill))}
+    skills_by_id = {skill.id: skill for skill in db.scalars(select(Skill).where(Skill.user_id == user_id))}
     matched: dict[int, Skill] = {
         skill.id: skill for skill in skills_by_id.values() if normalize_text(skill.name) == normalized
     }
-    for alias in db.scalars(select(SkillAlias)):
+    for alias in db.scalars(select(SkillAlias).where(SkillAlias.skill_id.in_(skills_by_id))):
         if normalize_text(alias.alias) == normalized:
             matched[alias.skill_id] = skills_by_id[alias.skill_id]
     return list(matched.values())
 
 
-def resolve_skill(db: Session, text: str) -> Skill | None:
-    """Map free text to the one canonical Skill it names, or None. Never creates anything."""
+def resolve_skill(db: Session, user: User, text: str) -> Skill | None:
+    """Map free text to the one canonical Skill (of this account) it names, or None. Never creates anything."""
     normalized = normalize_text(text)
     if not normalized:
         return None
 
-    matches = _matching_skills(db, normalized)
+    matches = _matching_skills(db, user.id, normalized)
     if not matches:
         return None
     if len(matches) > 1:
@@ -104,7 +104,7 @@ def update_skill(db: Session, skill: Skill, changes: dict) -> Skill:
         normalized = normalize_text(name)
         if not normalized:
             raise EmptySkillTextError()
-        others = [s for s in _matching_skills(db, normalized) if s.id != skill.id]
+        others = [s for s in _matching_skills(db, skill.user_id, normalized) if s.id != skill.id]
         if others:
             raise SkillNameCollisionError(display, others[0].name)
         if normalized != normalize_text(skill.name) and any(
@@ -128,23 +128,30 @@ def squash(text: str) -> str:
     return "".join(ch for ch in text.casefold() if ch.isalnum() or ch in "+#")
 
 
-def similar_skills(db: Session, name: str) -> list[Skill]:
+def similar_skills(db: Session, user: User, name: str) -> list[Skill]:
     """Skills whose name or an alias squashes to the same text as `name`. Read-only."""
     target = squash(name)
     if not target:
         return []
     return [
         skill
-        for skill in list_skills(db)
+        for skill in list_skills(db, user)
         if squash(skill.name) == target or any(squash(a.alias) == target for a in skill.aliases)
     ]
 
 
-def list_skills(db: Session) -> list[Skill]:
-    """All canonical skills ordered by name, nicknames loaded in the same go (one extra
+def list_skills(db: Session, user: User) -> list[Skill]:
+    """All of this account's skills ordered by name, nicknames loaded in the same go (one extra
     query in total, not one per skill: stage 102). Read-only."""
     db.flush()
-    return list(db.scalars(select(Skill).options(selectinload(Skill.aliases)).order_by(Skill.name, Skill.id)))
+    return list(
+        db.scalars(
+            select(Skill)
+            .where(Skill.user_id == user.id)
+            .options(selectinload(Skill.aliases))
+            .order_by(Skill.name, Skill.id)
+        )
+    )
 
 
 class SkillIndex:
@@ -154,8 +161,8 @@ class SkillIndex:
     memory. Build it, use it within one request, then throw it away (it doesn't see
     skills added after it was built)."""
 
-    def __init__(self, db: Session) -> None:
-        self.skills = list_skills(db)
+    def __init__(self, db: Session, user: User) -> None:
+        self.skills = list_skills(db, user)
         self.terms: dict[str, list[str]] = {
             skill.name: [skill.name, *(a.alias for a in skill.aliases)] for skill in self.skills
         }
@@ -177,37 +184,39 @@ class SkillIndex:
         return matches[0]
 
 
-def skill_terms(db: Session) -> dict[str, list[str]]:
+def skill_terms(db: Session, user: User) -> dict[str, list[str]]:
     """Each canonical skill name mapped to [its name, *its aliases]. Read-only.
 
     Plain strings only, so a caller (the skill-list extractor) can use the taxonomy
     without holding ORM objects or a Session.
     """
-    return {skill.name: [skill.name, *(a.alias for a in skill.aliases)] for skill in list_skills(db)}
+    return {skill.name: [skill.name, *(a.alias for a in skill.aliases)] for skill in list_skills(db, user)}
 
 
-def get_skill(db: Session, skill_id: int) -> Skill | None:
-    """Look up a Skill by primary key, or None. Read-only."""
+def get_skill(db: Session, user: User, skill_id: int) -> Skill | None:
+    """Look up one of this account's skills by primary key, or None (also for another
+    account's skill: it doesn't exist as far as you are concerned). Read-only."""
     db.flush()
-    return db.get(Skill, skill_id)
+    skill = db.get(Skill, skill_id)
+    return skill if skill is not None and skill.user_id == user.id else None
 
 
-def _require_free_text(db: Session, text: str) -> str:
+def _require_free_text(db: Session, user_id: int, text: str) -> str:
     """Validate new name/alias text and return it stripped; reject blanks and collisions."""
     display = text.strip()
     normalized = normalize_text(text)
     if not normalized:
         raise EmptySkillTextError()
 
-    existing = _matching_skills(db, normalized)
+    existing = _matching_skills(db, user_id, normalized)
     if existing:
         raise SkillNameCollisionError(display, existing[0].name)
     return display
 
 
-def create_skill(db: Session, name: str, category: str | None = None) -> Skill:
-    """Add a new canonical Skill. The name must be unused across all names and aliases."""
-    skill = Skill(name=_require_free_text(db, name), category=category)
+def create_skill(db: Session, user: User, name: str, category: str | None = None) -> Skill:
+    """Add a new canonical Skill to this account. The name must be unused across its names and aliases."""
+    skill = Skill(user_id=user.id, name=_require_free_text(db, user.id, name), category=category)
     db.add(skill)
     db.flush()
     return skill
@@ -219,7 +228,7 @@ def add_alias(db: Session, skill: Skill, alias: str) -> SkillAlias:
     That includes this skill's own name: an alias identical to its own skill's
     name is redundant, so it is treated as a collision too.
     """
-    skill_alias = SkillAlias(skill=skill, alias=_require_free_text(db, alias))
+    skill_alias = SkillAlias(skill=skill, alias=_require_free_text(db, skill.user_id, alias))
     db.add(skill_alias)
     db.flush()
     return skill_alias
@@ -284,7 +293,6 @@ def merge_skills(db: Session, source: Skill, target: Skill) -> Skill:
     - saved links: an exact duplicate (same mode and URL) is dropped;
     - claims: refused with SkillMergeConflictError. Choosing which status and proof
       survive is the user's judgment (PROJECT_RULES.md: nothing is inferred).
-    Merging covers every user's rows, since skills are a shared taxonomy.
     """
     db.flush()
     if source.id == target.id:
@@ -371,7 +379,7 @@ def remove_alias(db: Session, skill: Skill, alias: str) -> None:
     db.expire(skill, ["aliases"])  # so skill.aliases is reloaded without the removed one
 
 
-def add_catalogue_skill(db: Session, name: str) -> tuple[Skill, bool]:
+def add_catalogue_skill(db: Session, user: User, name: str) -> tuple[Skill, bool]:
     """Save a common skill from the catalogue (stage 90): (the skill, whether it was new).
 
     Only catalogue skills (by name or nickname), so no free text gets in. Idempotent: if one
@@ -389,40 +397,15 @@ def add_catalogue_skill(db: Session, name: str) -> tuple[Skill, bool]:
         raise NotACatalogueSkillError(name)
     for term in entry.terms:
         try:
-            existing = resolve_skill(db, term)
+            existing = resolve_skill(db, user, term)
         except AmbiguousSkillMatchError:
             continue
         if existing is not None:
             return existing, False
-    skill = create_skill(db, entry.name, entry.category)
+    skill = create_skill(db, user, entry.name, entry.category)
     for alias in entry.aliases:
         try:
             add_alias(db, skill, alias)
         except SkillNameCollisionError:
             pass  # that spelling already belongs to another skill: the name is enough
     return skill, True
-
-
-def used_by_another_account(db: Session, skill: Skill, user: User) -> bool:
-    """Does any OTHER account use this skill (claim, CV mark, progress, saved link, or a
-    requirement / removed skill in one of their jobs)? The dictionary is shared (stage 97),
-    so renaming, merging, deleting or re-nicknaming it would change their data too."""
-    db.flush()
-    others = [
-        select(UserSkill.id).where(UserSkill.skill_id == skill.id, UserSkill.user_id != user.id),
-        select(CVSkillPresence.id).where(CVSkillPresence.skill_id == skill.id, CVSkillPresence.user_id != user.id),
-        select(LearningProgress.id).where(LearningProgress.skill_id == skill.id, LearningProgress.user_id != user.id),
-        select(LearningResource.id).where(LearningResource.skill_id == skill.id, LearningResource.user_id != user.id),
-        select(JobRequirement.id)
-        .join(JobDescription, JobRequirement.job_description_id == JobDescription.id)
-        .where(JobRequirement.skill_id == skill.id, JobDescription.user_id != user.id),
-        select(DismissedRequirement.id)
-        .join(JobDescription, DismissedRequirement.job_description_id == JobDescription.id)
-        .where(DismissedRequirement.skill_id == skill.id, JobDescription.user_id != user.id),
-    ]
-    return any(db.scalar(query.limit(1)) is not None for query in others)
-
-
-def ensure_mine_to_change(db: Session, skill: Skill, user: User) -> None:
-    if used_by_another_account(db, skill, user):
-        raise SkillSharedError(skill.name)

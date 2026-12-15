@@ -14,6 +14,7 @@ from sqlalchemy import Engine, create_engine, func, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
+from tests.helpers import default_user
 from app.ai.schemas import ExtractedRequirement, ExtractionResult
 from app.core.services import skill_service, verification_service
 from app.db.models import (
@@ -201,7 +202,7 @@ def test_extract_splits_accepted_and_rejected_and_accepted_are_visible_via_get(
 ) -> None:
     body = _create_job(client, "Need Python experience and PostgreSQL knowledge.")
     with _session(engine) as db:
-        skill_service.create_skill(db, "Python")
+        skill_service.create_skill(db, default_user(db), "Python")
         db.commit()
     extractor = FakeExtractor(
         _proposal("Python experience", mention="Python"),
@@ -269,9 +270,9 @@ def test_default_extractor_finds_saved_skills_and_maps_them(
     """No override: the real default wiring reads the taxonomy and links each skill."""
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     with _session(engine) as db:
-        skill_service.create_skill(db, "Python")
-        skill_service.create_skill(db, "Java")
-        postgres = skill_service.create_skill(db, "PostgreSQL")
+        skill_service.create_skill(db, default_user(db), "Python")
+        skill_service.create_skill(db, default_user(db), "Java")
+        postgres = skill_service.create_skill(db, default_user(db), "PostgreSQL")
         skill_service.add_alias(db, postgres, "Postgres")
         db.commit()
     body = _create_job(client, "Need Postgres and Python; JavaScript is a plus.")
@@ -307,7 +308,7 @@ def test_compare_produces_correct_statuses_including_verified_and_unmapped(
 ) -> None:
     body = _create_job(client, "Need Python experience and some obscure tooling.")
     with _session(engine) as db:
-        python = skill_service.create_skill(db, "Python")
+        python = skill_service.create_skill(db, default_user(db), "Python")
         job = db.get(JobDescription, body["id"])
         user_skill = UserSkill(user=job.user, skill=python)
         db.add(user_skill)
@@ -375,13 +376,13 @@ def test_extract_new_adds_only_a_newly_saved_skill_and_leaves_existing_rows_alon
     """Real default wiring (the skill-list matcher), as the user would hit it."""
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     with _session(engine) as db:
-        skill_service.create_skill(db, "Python")
+        skill_service.create_skill(db, default_user(db), "Python")
         db.commit()
     body = _create_job(client, "Need Python and Docker.")
     first = client.post(f"/job-descriptions/{body['id']}/extract").json()
     client.post(f"/job-descriptions/{body['id']}/compare")
     with _session(engine) as db:
-        skill_service.create_skill(db, "Docker")  # saved AFTER the job was analyzed
+        skill_service.create_skill(db, default_user(db), "Docker")  # saved AFTER the job was analyzed
         db.commit()
 
     response = client.post(f"/job-descriptions/{body['id']}/extract-new")
@@ -407,7 +408,7 @@ def test_extract_new_skips_the_same_text_and_the_same_skill_under_other_words(
     client: TestClient, engine: Engine
 ) -> None:
     with _session(engine) as db:
-        postgres = skill_service.create_skill(db, "PostgreSQL")
+        postgres = skill_service.create_skill(db, default_user(db), "PostgreSQL")
         skill_service.add_alias(db, postgres, "Postgres")
         db.commit()
     body = _create_job(client, "PostgreSQL experience and Postgres tuning and Rust.")
@@ -546,7 +547,7 @@ def test_delete_a_missing_or_another_users_job_is_404(client: TestClient, engine
 def _claim_python(engine: Engine, job_id: int, verified: bool) -> None:
     """Give the job's owner a Python claim, VERIFIED (with evidence) or left PROVISIONAL."""
     with _session(engine) as db:
-        python = skill_service.resolve_skill(db, "Python") or skill_service.create_skill(db, "Python")
+        python = skill_service.resolve_skill(db, default_user(db), "Python") or skill_service.create_skill(db, default_user(db), "Python")
         job = db.get(JobDescription, job_id)
         user_skill = db.scalar(select(UserSkill)) or UserSkill(user=job.user, skill=python)
         db.add(user_skill)
@@ -651,7 +652,7 @@ def test_gaps_reflect_non_verified_requirements_then_disappear_once_verified(
 ) -> None:
     body = _create_job(client, "Need Python experience.")
     with _session(engine) as db:
-        python = skill_service.create_skill(db, "Python")
+        python = skill_service.create_skill(db, default_user(db), "Python")
         job = db.get(JobDescription, body["id"])
         user_skill = UserSkill(user=job.user, skill=python)
         db.add(user_skill)

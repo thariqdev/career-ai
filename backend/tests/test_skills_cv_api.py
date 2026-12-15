@@ -14,6 +14,7 @@ from sqlalchemy import Engine, create_engine, func, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
+from tests.helpers import default_user
 from app.core.services import skill_service, verification_service
 from app.core.services.user_service import DEFAULT_USER_EMAIL
 from app.db.models import CVSkillPresence, Evidence, User, UserSkill
@@ -65,7 +66,7 @@ def _session(engine: Engine) -> Session:
 
 def _create_skill(engine: Engine, name: str) -> int:
     with _session(engine) as db:
-        skill = skill_service.create_skill(db, name)
+        skill = skill_service.create_skill(db, default_user(db), name)
         db.commit()
         return skill.id
 
@@ -153,7 +154,7 @@ def test_cv_status_for_verified_skill_missing_from_cv_suggests_adding_it(
     skill_id = _create_skill(engine, "Docker")
     with _session(engine) as db:
         # Build the VERIFIED claim directly via verification_service, same as other test files.
-        skill = skill_service.get_skill(db, skill_id)
+        skill = skill_service.get_skill(db, default_user(db), skill_id)
         user = _bootstrapped_user(client, db)
         user_skill = UserSkill(user=user, skill=skill)
         db.add(user_skill)
@@ -179,7 +180,7 @@ def test_cv_status_for_verified_skill_present_on_cv_has_no_recommendation(
 ) -> None:
     skill_id = _create_skill(engine, "Docker")
     with _session(engine) as db:
-        skill = skill_service.get_skill(db, skill_id)
+        skill = skill_service.get_skill(db, default_user(db), skill_id)
         user = _bootstrapped_user(client, db)
         user_skill = UserSkill(user=user, skill=skill)
         db.add(user_skill)

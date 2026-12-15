@@ -11,6 +11,7 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
+from tests.helpers import default_user
 from app.db.models import (
     ComparisonResult,
     ComparisonResultEvidence,
@@ -45,7 +46,7 @@ def test_result_links_to_requirement_user_skill_and_multiple_evidence(
     session: Session,
 ) -> None:
     user = User(email="dev@example.com")
-    python = Skill(name="Python")
+    python = Skill(user_id=default_user(session).id, name="Python")
     requirement = _requirement(user, python)
     user_skill = UserSkill(user=user, skill=python, status=VerificationStatus.VERIFIED)
     first = Evidence(user=user, evidence_type=EvidenceType.PROJECT, title="FundsApp repo")

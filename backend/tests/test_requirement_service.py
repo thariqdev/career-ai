@@ -11,6 +11,7 @@ import pytest
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 
+from tests.helpers import default_user
 from app.ai.schemas import ExtractedRequirement, ExtractionResult
 from app.core.exceptions import RequirementsAlreadyExistError
 from app.core.services import comparison_service, requirement_service, skill_service
@@ -65,9 +66,9 @@ def _proposal(
 
 
 def _job(db: Session, raw_text: str) -> JobDescription:
-    user = User(email="a@example.com")
+    user = default_user(db)
     job = JobDescription(user=user, raw_text=raw_text)
-    db.add_all([user, job])
+    db.add(job)
     db.flush()
     return job
 
@@ -171,8 +172,8 @@ def test_duplicate_texts_are_stored_once_and_first_wins(session: Session) -> Non
 
 
 def test_skill_mention_resolves_by_canonical_name_and_by_alias(session: Session) -> None:
-    python = skill_service.create_skill(session, "Python")
-    postgres = skill_service.create_skill(session, "PostgreSQL")
+    python = skill_service.create_skill(session, default_user(session), "Python")
+    postgres = skill_service.create_skill(session, default_user(session), "PostgreSQL")
     skill_service.add_alias(session, postgres, "Postgres")
     job = _job(session, "Need Python. Need PostgreSQL. Need Postgres.")
     extractor = FakeExtractor(
@@ -187,7 +188,7 @@ def test_skill_mention_resolves_by_canonical_name_and_by_alias(session: Session)
 
 
 def test_unknown_skill_mention_stays_unmapped_and_creates_no_skill(session: Session) -> None:
-    skill_service.create_skill(session, "Python")
+    skill_service.create_skill(session, default_user(session), "Python")
     job = _job(session, "Need Zorblax experience.")
     before = (_count(session, Skill), _count(session, SkillAlias))
 
@@ -202,7 +203,7 @@ def test_unknown_skill_mention_stays_unmapped_and_creates_no_skill(session: Sess
 
 @pytest.mark.parametrize("mention", [None, "", "   "])
 def test_blank_or_missing_skill_mention_is_unmapped(session: Session, mention: str | None) -> None:
-    skill_service.create_skill(session, "Python")
+    skill_service.create_skill(session, default_user(session), "Python")
     job = _job(session, "Need Python experience.")
 
     outcome = requirement_service.extract_requirements(
@@ -214,7 +215,7 @@ def test_blank_or_missing_skill_mention_is_unmapped(session: Session, mention: s
 
 def test_ambiguous_skill_mention_is_stored_unmapped_without_failing(session: Session) -> None:
     """Bypass the service to create the bad data the DB itself does not forbid."""
-    first, second = Skill(name="React.js"), Skill(name="React Native")
+    first, second = Skill(user_id=default_user(session).id, name="React.js"), Skill(user_id=default_user(session).id, name="React Native")
     session.add_all(
         [first, second, SkillAlias(skill=first, alias="React"), SkillAlias(skill=second, alias="react")]
     )
@@ -292,7 +293,7 @@ def test_the_service_never_commits_and_touches_no_knowledge_or_comparison_tables
 
 
 def test_extracted_requirements_flow_into_comparison_and_gaps(session: Session) -> None:
-    python = skill_service.create_skill(session, "Python")
+    python = skill_service.create_skill(session, default_user(session), "Python")
     job = _job(session, "Need Python experience and some obscure tooling.")
     session.add(UserSkill(user=job.user, skill=python))  # a PROVISIONAL claim, no evidence
     session.flush()

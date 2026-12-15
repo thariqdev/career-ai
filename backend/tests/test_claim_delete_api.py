@@ -12,6 +12,7 @@ from sqlalchemy import Engine, create_engine, func, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
+from tests.helpers import default_user
 from app.core.services import skill_service
 from app.db.models import Skill, User, UserSkill, UserSkillEvidence
 from app.dependencies import get_db
@@ -54,7 +55,7 @@ def _free_extractor(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _skill(engine: Engine, name: str = "Python") -> int:
     with Session(engine, autoflush=False) as db:
-        skill_id = skill_service.create_skill(db, name).id
+        skill_id = skill_service.create_skill(db, default_user(db), name).id
         db.commit()
     return skill_id
 

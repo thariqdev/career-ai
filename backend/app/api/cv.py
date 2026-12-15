@@ -121,7 +121,7 @@ def save_cv_presence(
     # Check every skill exists BEFORE writing anything, so a bad id saves nothing.
     skills = {}
     for skill_id in present_ids + absent_ids:
-        skill = skill_service.get_skill(db, skill_id)
+        skill = skill_service.get_skill(db, user, skill_id)
         if skill is None:
             raise HTTPException(status_code=404, detail=f"Skill {skill_id} not found.")
         skills[skill_id] = skill

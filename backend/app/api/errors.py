@@ -16,7 +16,6 @@ from app.core.exceptions import (
     InvalidResetLinkError,
     WrongCurrentPasswordError,
     InvalidCredentialsError,
-    SkillSharedError,
     TooEasyPasswordError,
     WeakPasswordError,
     AmbiguousSkillMatchError,
@@ -102,7 +101,6 @@ _STATUS_BY_ERROR: dict[type[DomainError], int] = {
     ImplausibleDateError: 422,
     DuplicateProfileRecordError: 409,
     AccountLockedError: 429,
-    SkillSharedError: 409,
 }
 _DEFAULT_STATUS = 400  # any other DomainError subclass
 

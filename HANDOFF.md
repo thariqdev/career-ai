@@ -3187,3 +3187,12 @@ Please follow these instructions while working on the code:
 
 Refer to HANDOFF.md, PROJECT_RULES.md, ARCHITECTURE.md, and FOLDER_STRUCTURE.md for project context.
 ```
+
+
+## Update 2026-12-15: per-account skills and remembered devices
+
+- `skills.user_id` (NOT NULL, FK) with `UNIQUE(user_id, name)`; the global unique name is gone. Every skill service function takes the `user`; `get_skill` returns None for another user's skill (routes answer 404). `SkillSharedError` was removed. Any older text above that calls skills a "shared taxonomy" is out of date.
+- Migration `a9c4d7e2b315` clones shared skills (and aliases) per owner, re-points user_skills, cv_skill_presences, learning_progress, learning_resources, job_requirements, dismissed_requirements; unused skills go to the oldest user. Runs automatically on deploy.
+- `login_devices` (migration `b7e1f3a9c204`): hashed token per remembered device, cookie `career_ai_device` (HttpOnly, 365 days, max 10 per user). `auth_service.log_in(..., device_token)` lets a known device through a locked address; password change/reset ends all devices.
+- Known/accepted: sign-up still reveals whether an email exists.
+- Tests use `tests/helpers.default_user(db)` for service-level skill calls.

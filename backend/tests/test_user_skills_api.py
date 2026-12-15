@@ -12,6 +12,7 @@ from sqlalchemy import Engine, create_engine, func, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
+from tests.helpers import default_user
 from app.core.services import skill_service
 from app.db.models import Evidence, Skill, User, UserSkill
 from app.db.models.enums import EvidenceType
@@ -54,7 +55,7 @@ def _session(engine: Engine) -> Session:
 
 def _create_skill(engine: Engine, name: str) -> int:
     with _session(engine) as db:
-        skill = skill_service.create_skill(db, name)
+        skill = skill_service.create_skill(db, default_user(db), name)
         db.commit()
         return skill.id
 
@@ -183,7 +184,7 @@ def test_linking_to_a_nonexistent_or_not_owned_user_skill_is_404(
 
     with _session(engine) as db:
         other_user = User(email="other@example.com")
-        other_skill = Skill(name="Rust")
+        other_skill = Skill(user_id=default_user(db).id, name="Rust")
         other_user_skill = UserSkill(user=other_user, skill=other_skill)
         db.add_all([other_user, other_skill, other_user_skill])
         db.commit()
@@ -267,7 +268,7 @@ def test_status_update_on_a_nonexistent_or_not_owned_user_skill_is_404(
 
     with _session(engine) as db:
         other_user = User(email="other@example.com")
-        other_skill = Skill(name="Rust")
+        other_skill = Skill(user_id=default_user(db).id, name="Rust")
         other_user_skill = UserSkill(user=other_user, skill=other_skill)
         db.add_all([other_user, other_skill, other_user_skill])
         db.commit()

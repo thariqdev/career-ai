@@ -49,7 +49,7 @@ def claim_skill(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> UserSkill:
-    skill = skill_service.get_skill(db, payload.skill_id)
+    skill = skill_service.get_skill(db, user, payload.skill_id)
     if skill is None:
         raise HTTPException(status_code=404, detail=f"Skill {payload.skill_id} not found.")
 

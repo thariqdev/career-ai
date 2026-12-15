@@ -13,6 +13,7 @@ from sqlalchemy import Engine, create_engine, func, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
+from tests.helpers import default_user
 from app.core.services import skill_service
 from app.db.models import (
     ComparisonResult,
@@ -64,8 +65,8 @@ def _free_extractor(monkeypatch: pytest.MonkeyPatch) -> None:
 def setup(client: TestClient, engine: Engine) -> dict:
     """Python is claimed and verified with evidence; two jobs both ask for Python and Docker."""
     with Session(engine, autoflush=False) as db:
-        python_id = skill_service.create_skill(db, "Python").id
-        skill_service.create_skill(db, "Docker")
+        python_id = skill_service.create_skill(db, default_user(db), "Python").id
+        skill_service.create_skill(db, default_user(db), "Docker")
         db.commit()
     claim_id = client.post("/user-skills", json={"skill_id": python_id}).json()["id"]
     evidence_id = client.post("/evidence", json={"evidence_type": "project", "title": "Repo"}).json()["id"]
@@ -294,7 +295,7 @@ def test_merging_moves_notes_and_drops_duplicates(client: TestClient, engine: En
     backend, platform = setup["jobs"]
     _remove(client, backend, "Docker")
     with Session(engine, autoflush=False) as db:
-        source_id = skill_service.create_skill(db, "Dockerr").id
+        source_id = skill_service.create_skill(db, default_user(db), "Dockerr").id
         db.add_all(
             [
                 DismissedRequirement(job_description_id=backend, skill_id=source_id),

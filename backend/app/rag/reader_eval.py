@@ -83,7 +83,7 @@ def run(raw_text: str, saved: list[tuple[str, str | None, list[str]]], with_ai: 
     with Session(engine, autoflush=False) as db:
         user = get_or_create_default_user(db)
         for name, category, aliases in saved:
-            skill = skill_service.create_skill(db, name, category)
+            skill = skill_service.create_skill(db, user, name, category)
             for alias in aliases:
                 try:
                     skill_service.add_alias(db, skill, alias)
@@ -92,7 +92,7 @@ def run(raw_text: str, saved: list[tuple[str, str | None, list[str]]], with_ai: 
         job = JobDescription(user=user, raw_text=raw_text)
         db.add(job)
         db.flush()
-        terms = skill_service.skill_terms(db)
+        terms = skill_service.skill_terms(db, user)
         extractor = (CombinedRequirementExtractor(terms, OllamaRequirementExtractor(model))
                      if with_ai else SkillListExtractor(terms))
         start = time.time()

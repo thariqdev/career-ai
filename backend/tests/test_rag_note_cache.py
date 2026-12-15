@@ -8,6 +8,7 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
+from tests.helpers import default_user
 from app.db.models import (
     CVSkillPresence,
     DismissedRequirement,
@@ -215,7 +216,7 @@ def _lists_uncached(db, user, monkeypatch) -> str:
 
 
 def require_new_skill(db, user):
-    rust = Skill(name="Rust")
+    rust = Skill(user_id=default_user(db).id, name="Rust")
     db.add(rust)
     db.flush()
     db.add(JobRequirement(job_description_id=_job(db, "Backend Engineer").id, requirement_text="Rust",
@@ -224,7 +225,7 @@ def require_new_skill(db, user):
 
 
 def gain_kubernetes(db, user):
-    kubernetes = Skill(name="Kubernetes")
+    kubernetes = Skill(user_id=default_user(db).id, name="Kubernetes")
     db.add(kubernetes)
     db.flush()
     db.add(CVSkillPresence(user=user, skill_id=kubernetes.id, present=True))
@@ -232,7 +233,7 @@ def gain_kubernetes(db, user):
 
 
 def dismiss_graphql(db, user):
-    graphql = Skill(name="GraphQL")
+    graphql = Skill(user_id=default_user(db).id, name="GraphQL")
     db.add(graphql)
     db.flush()
     db.add(DismissedRequirement(job_description_id=_job(db, "Frontend Developer").id, skill_id=graphql.id))

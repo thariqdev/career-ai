@@ -61,17 +61,20 @@ def _row(obj: Any, skip: tuple[str, ...] = ("user_id",)) -> dict[str, Any]:
 
 
 def export_all(db: Session, user: User) -> dict[str, Any]:
-    """Everything stored for `user`, plus the shared skill taxonomy. Read-only."""
+    """Everything stored for `user`, including their own skills and nicknames. Read-only."""
 
     def mine(model: type) -> list[Any]:
         return list(db.scalars(select(model).where(model.user_id == user.id).order_by(model.id)))
 
+    own_skills = list(db.scalars(select(Skill).where(Skill.user_id == user.id).order_by(Skill.id)))
     aliases_by_skill: dict[int, list[str]] = {}
-    for alias in db.scalars(select(SkillAlias).order_by(SkillAlias.id)):
+    for alias in db.scalars(
+        select(SkillAlias).where(SkillAlias.skill_id.in_([s.id for s in own_skills])).order_by(SkillAlias.id)
+    ):
         aliases_by_skill.setdefault(alias.skill_id, []).append(alias.alias)
     skills = [
         {**_row(skill), "aliases": aliases_by_skill.get(skill.id, [])}
-        for skill in db.scalars(select(Skill).order_by(Skill.id))
+        for skill in own_skills
     ]
 
     claims = mine(UserSkill)

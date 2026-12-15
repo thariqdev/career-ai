@@ -45,8 +45,8 @@ class AdoptResult:
 def add_all_from_cv(db: Session, user: User, text: str) -> AdoptResult:
     result = AdoptResult()
     # 1. New skills from the catalogue (created first, so the scan below finds them too).
-    for suggestion in suggestion_service.suggest(db, text):
-        skill = skill_service.create_skill(db, suggestion.name, suggestion.category)
+    for suggestion in suggestion_service.suggest(db, user, text):
+        skill = skill_service.create_skill(db, user, suggestion.name, suggestion.category)
         own_words = suggestion.matched_text.strip()
         if skill_service.normalize_text(own_words) != skill_service.normalize_text(skill.name):
             try:
@@ -78,7 +78,7 @@ def add_all_from_cv(db: Session, user: User, text: str) -> AdoptResult:
 
     # 3. Your name from the top of the CV, unless you've already saved one.
     if not user.full_name:
-        name = cv_profile_service.read_name(text, cv_profile_service.known_skill_words(db))
+        name = cv_profile_service.read_name(text, cv_profile_service.known_skill_words(db, user))
         if name:
             user_service.set_full_name(db, user, name)
             result.name_saved = user.full_name

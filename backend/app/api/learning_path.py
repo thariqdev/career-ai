@@ -19,7 +19,7 @@ router = APIRouter(tags=["learning-path"])
 def read_learning_path(
     skill_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ) -> LearningPathResponse:
-    skill = skill_service.get_skill(db, skill_id)
+    skill = skill_service.get_skill(db, user, skill_id)
     if skill is None:
         raise HTTPException(status_code=404, detail=f"Skill {skill_id} not found.")
     [path] = learning_path_service.learning_paths(db, user, [skill])
@@ -38,7 +38,7 @@ def read_learning_paths(
     for lists like the Dashboard's, not a lookup that should fail as a whole.
     """
     wanted = list(dict.fromkeys(skill_ids))
-    by_id = {s.id: s for s in db.scalars(select(Skill).where(Skill.id.in_(wanted)))} if wanted else {}
+    by_id = {s.id: s for s in db.scalars(select(Skill).where(Skill.id.in_(wanted), Skill.user_id == user.id))} if wanted else {}
     skills = [by_id[i] for i in wanted if i in by_id]
     return [
         LearningPathResponse.from_path(p)

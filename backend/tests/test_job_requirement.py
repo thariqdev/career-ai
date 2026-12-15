@@ -11,6 +11,7 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
+from tests.helpers import default_user
 from app.db.models import JobDescription, JobRequirement, Skill, User
 from database import Base
 
@@ -29,7 +30,7 @@ def test_requirement_links_to_its_job_description_and_canonical_skill(
 ) -> None:
     user = User(email="dev@example.com")
     posting = JobDescription(user=user, raw_text="Need Postgres experience.")
-    postgres = Skill(name="PostgreSQL")
+    postgres = Skill(user_id=default_user(session).id, name="PostgreSQL")
     requirement = JobRequirement(
         job_description=posting, skill=postgres, requirement_text="Postgres experience"
     )

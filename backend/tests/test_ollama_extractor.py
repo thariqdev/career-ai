@@ -15,6 +15,7 @@ from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
+from tests.helpers import default_user
 from app.ai.providers.ollama_extractor import (
     MAX_PROPOSALS,
     MAX_RESPONSE_BYTES,
@@ -186,14 +187,14 @@ def client(engine: Engine, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClie
 
 def _use_ai(ai: FakeAI) -> None:
     def override(db: Session = Depends(get_db)) -> CombinedRequirementExtractor:
-        return CombinedRequirementExtractor(skill_service.skill_terms(db), ai)
+        return CombinedRequirementExtractor(skill_service.skill_terms(db, default_user(db)), ai)
 
     app.dependency_overrides[get_requirement_extractor] = override
 
 
 def _skill(engine: Engine, name: str) -> int:
     with Session(engine, autoflush=False) as db:
-        skill_id = skill_service.create_skill(db, name).id
+        skill_id = skill_service.create_skill(db, default_user(db), name).id
         db.commit()
     return skill_id
 
@@ -235,7 +236,7 @@ def test_saving_the_skill_then_looking_again_links_the_requirement(client: TestC
 def test_linking_never_doubles_up_a_skill_the_job_already_has(client: TestClient, engine: Engine) -> None:
     python_id = _skill(engine, "Python")
     with Session(engine, autoflush=False) as db:
-        job = JobDescription(user=User(email="me@career-ai.local"), raw_text="Python. PYTHON.")
+        job = JobDescription(user=default_user(db), raw_text="Python. PYTHON.")
         db.add(job)
         db.flush()
         db.add_all(

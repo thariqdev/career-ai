@@ -6,6 +6,7 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
+from tests.helpers import default_user
 from app.ai.providers.skill_list_extractor import SkillListExtractor
 from app.core.services import skill_service
 from app.dependencies import get_requirement_extractor
@@ -83,10 +84,10 @@ def test_no_key_uses_the_skill_list_extractor_with_the_real_taxonomy(
     monkeypatch, db: Session
 ) -> None:
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    postgres = skill_service.create_skill(db, "PostgreSQL")
+    postgres = skill_service.create_skill(db, default_user(db), "PostgreSQL")
     skill_service.add_alias(db, postgres, "Postgres")
 
-    extractor = get_requirement_extractor(db)
+    extractor = get_requirement_extractor(default_user(db), db)
 
     assert isinstance(extractor, SkillListExtractor)
     found = extractor.extract_requirements("Need Postgres experience.")

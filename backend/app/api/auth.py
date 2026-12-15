@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from app.core.models import UserResponse
 from app.core.services import auth_service, mail_service, user_service
 from app.db.models import User
-from app.dependencies import SESSION_COOKIE, get_current_user, get_db, session_cookie_secure
+from app.dependencies import DEVICE_COOKIE, SESSION_COOKIE, get_current_user, get_db, session_cookie_secure
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -32,9 +32,19 @@ class LogIn(BaseModel):
     password: str = Field(max_length=auth_service.MAX_PASSWORD_CHARS)
 
 
-def _start_session(db: Session, user: User, response: Response) -> None:
+def _start_session(db: Session, user: User, request: Request, response: Response) -> None:
     token = auth_service.create_session(db, user)
+    device = auth_service.remember_device(db, user, request.cookies.get(DEVICE_COOKIE))
     db.commit()
+    response.set_cookie(
+        DEVICE_COOKIE,
+        device,
+        max_age=auth_service.DEVICE_DAYS * 24 * 3600,
+        httponly=True,
+        samesite="lax",
+        secure=session_cookie_secure(),
+        path="/",
+    )
     response.set_cookie(
         SESSION_COOKIE,
         token,
@@ -47,17 +57,17 @@ def _start_session(db: Session, user: User, response: Response) -> None:
 
 
 @router.post("/signup", response_model=UserResponse, status_code=201)
-def sign_up(payload: SignUp, response: Response, db: Session = Depends(get_db)) -> User:
+def sign_up(payload: SignUp, request: Request, response: Response, db: Session = Depends(get_db)) -> User:
     user = auth_service.sign_up(db, payload.email, payload.password, payload.full_name)
-    _start_session(db, user, response)
+    _start_session(db, user, request, response)
     return user
 
 
 @router.post("/login", response_model=UserResponse)
 def log_in(payload: LogIn, request: Request, response: Response, db: Session = Depends(get_db)) -> User:
     client = request.client.host if request.client else ""
-    user = auth_service.log_in(db, payload.email, payload.password, client)
-    _start_session(db, user, response)
+    user = auth_service.log_in(db, payload.email, payload.password, client, request.cookies.get(DEVICE_COOKIE))
+    _start_session(db, user, request, response)
     return user
 
 
@@ -109,19 +119,20 @@ def forgot_password(payload: ForgotPassword, background: BackgroundTasks, db: Se
 
 
 @router.post("/reset-password", response_model=UserResponse)
-def reset_password(payload: ResetPassword, response: Response, db: Session = Depends(get_db)) -> User:
+def reset_password(payload: ResetPassword, request: Request, response: Response, db: Session = Depends(get_db)) -> User:
     user = auth_service.reset_password(db, payload.token, payload.new_password)
-    _start_session(db, user, response)  # logged out everywhere else, logged in here
+    _start_session(db, user, request, response)  # logged out everywhere else, logged in here
     return user
 
 
 @router.post("/change-password", response_model=UserResponse)
 def change_password(
     payload: ChangePassword,
+    request: Request,
     response: Response,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> User:
     auth_service.change_password(db, user, payload.current_password, payload.new_password)
-    _start_session(db, user, response)
+    _start_session(db, user, request, response)
     return user

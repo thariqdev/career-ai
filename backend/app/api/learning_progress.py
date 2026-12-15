@@ -24,7 +24,7 @@ def set_learning_progress(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> LearningProgressResponse:
-    skill = skill_service.get_skill(db, skill_id)
+    skill = skill_service.get_skill(db, user, skill_id)
     if skill is None:
         raise HTTPException(status_code=404, detail=f"Skill {skill_id} not found.")
     status = None if payload.status == "not_started" else LearningStatus(payload.status)

@@ -11,6 +11,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from tests.helpers import default_user
 from app.db.models import CVSkillPresence, Skill, User
 from app.db.models.enums import VerificationStatus
 from app.db.models.user_skill import UserSkill
@@ -28,7 +29,7 @@ def session() -> Iterator[Session]:
 
 def test_a_presence_record_links_to_its_user_and_skill(session: Session) -> None:
     user = User(email="dev@example.com")
-    skill = Skill(name="Python")
+    skill = Skill(user_id=default_user(session).id, name="Python")
     presence = CVSkillPresence(user=user, skill=skill, present=True)
 
     session.add_all([user, skill, presence])
@@ -43,7 +44,7 @@ def test_a_presence_record_links_to_its_user_and_skill(session: Session) -> None
 @pytest.mark.parametrize("value", [True, False])
 def test_present_true_and_false_both_persist(session: Session, value: bool) -> None:
     user = User(email="dev@example.com")
-    skill = Skill(name="Python")
+    skill = Skill(user_id=default_user(session).id, name="Python")
     presence = CVSkillPresence(user=user, skill=skill, present=value)
 
     session.add_all([user, skill, presence])
@@ -55,7 +56,7 @@ def test_present_true_and_false_both_persist(session: Session, value: bool) -> N
 
 def test_a_user_cannot_have_two_presence_rows_for_the_same_skill(session: Session) -> None:
     user = User(email="dev@example.com")
-    skill = Skill(name="Python")
+    skill = Skill(user_id=default_user(session).id, name="Python")
     session.add_all([user, skill, CVSkillPresence(user=user, skill=skill, present=True)])
     session.commit()
 
@@ -67,9 +68,9 @@ def test_a_user_cannot_have_two_presence_rows_for_the_same_skill(session: Sessio
 def test_cv_presence_is_independent_of_user_skill_status(session: Session) -> None:
     """A skill's CV presence coexists with no UserSkill row, or any status, without conflict."""
     user = User(email="dev@example.com")
-    no_claim_skill = Skill(name="AWS")  # on the CV, but no UserSkill row at all
-    verified_skill = Skill(name="PostgreSQL")  # verified, but NOT on the CV
-    not_verified_skill = Skill(name="Rust")  # on the CV, but NOT_VERIFIED
+    no_claim_skill = Skill(user_id=default_user(session).id, name="AWS")  # on the CV, but no UserSkill row at all
+    verified_skill = Skill(user_id=default_user(session).id, name="PostgreSQL")  # verified, but NOT on the CV
+    not_verified_skill = Skill(user_id=default_user(session).id, name="Rust")  # on the CV, but NOT_VERIFIED
 
     verified_claim = UserSkill(user=user, skill=verified_skill, status=VerificationStatus.VERIFIED)
     not_verified_claim = UserSkill(

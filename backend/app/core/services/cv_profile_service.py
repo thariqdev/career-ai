@@ -517,7 +517,7 @@ def read_drafts(db: Session, user: User, text: str) -> ProfileDrafts:
         )
 
     return ProfileDrafts(
-        name=read_name(text, known_skill_words(db)),
+        name=read_name(text, known_skill_words(db, user)),
         characters=len(text),
         sections_found=[kind for kind in ("work", "education", "projects") if sections[kind]],
         work_experiences=work,
@@ -538,10 +538,10 @@ _NOT_A_NAME = re.compile(
 )
 
 
-def known_skill_words(db: Session) -> set[str]:
+def known_skill_words(db: Session, user: User) -> set[str]:
     """Every skill name and nickname the user has, normalized: a line made of these is a
     list of skills, not a person's name ("Python Django")."""
-    return {normalize_text(term) for terms in skill_terms(db).values() for term in terms}
+    return {normalize_text(term) for terms in skill_terms(db, user).values() for term in terms}
 
 
 def _looks_like_name(part: str, skills: set[str] | None = None) -> bool:

@@ -51,7 +51,7 @@ def test_emptying_needs_your_password_and_keeps_your_login_and_name(engine: Engi
     me = TestClient(app)
     me.post("/auth/signup", json={"email": "me@example.com", "password": PASSWORD, "full_name": "Thariq"})
     me.post("/job-descriptions", json={"raw_text": "Need Python and Docker."})
-    skill = me.get("/skills").json()[0]["id"]
+    skill = me.post("/skills", json={"name": "Python"}).json()["id"]
     me.post(f"/skills/{skill}/learning-resources", json={"mode": "theory_interview", "title": "x", "url": "https://x.example"})
     other_jobs = _count(engine, JobDescription, "other@example.com")
 

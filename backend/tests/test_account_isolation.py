@@ -135,17 +135,24 @@ def test_every_one_of_another_accounts_records_is_not_found(a: TestClient, b: Te
     assert _counts(engine) == before  # nothing of A's changed
 
 
-def test_shared_skills_show_only_your_own_status_links_and_path(a: TestClient, b: TestClient, engine: Engine) -> None:
+def test_another_accounts_skills_do_not_exist_for_you(a: TestClient, b: TestClient, engine: Engine) -> None:
+    """Stage 103: every account has its own skills. A's list, ids, links and path are invisible to B."""
     python = _ids(engine)["python"]
 
-    links = b.get(f"/skills/{python}/learning-resources").json()
-    path = b.get(f"/skills/{python}/learning-path").json()
-
-    assert all(mode["resources"] == [] for mode in links["modes"])  # A's link is private
-    assert b.get(f"/skills/{python}/cv-status").json()["knowledge_status"] is None  # B has no claim
-    assert a.get(f"/skills/{python}/cv-status").json()["knowledge_status"] is not None  # A's is A's
-    assert not any(step["state"] == "done" for step in path["steps"])
-    a_links = a.get(f"/skills/{python}/learning-resources").json()
+    assert b.get("/skills").json() == []  # not even the NAMES of A's skills
+    assert b.get("/skills/resolve", params={"text": "Python"}).status_code == 404
+    assert b.get("/skills/similar", params={"name": "Python"}).json() == []
+    for method, path, body in [
+        ("get", f"/skills/{python}/learning-resources", None), ("get", f"/skills/{python}/learning-path", None),
+        ("get", f"/skills/{python}/cv-status", None), ("put", f"/skills/{python}/learning-progress", {"status": "studying"}),
+        ("post", f"/skills/{python}/learning-resources", {"mode": "theory_interview", "title": "t", "url": "https://x.com"}),
+        ("patch", f"/skills/{python}/cv-presence", {"present": True}),
+    ]:
+        kwargs = {"json": body} if body is not None else {}
+        assert getattr(b, method)(path, **kwargs).status_code == 404, (method, path)
+    assert b.post("/user-skills", json={"skill_id": python}).status_code == 404  # can't claim A's skill
+    assert b.get("/learning-paths", params={"skill_ids": python}).json() == []
+    a_links = a.get(f"/skills/{python}/learning-resources").json()  # A's own is untouched
     assert any(r["title"] == "A's notes" for mode in a_links["modes"] for r in mode["resources"])
 
 
@@ -161,13 +168,16 @@ def test_the_assistant_answers_from_your_data_only(a: TestClient, b: TestClient)
     assert "Northwind" in a.post("/assistant/ask", json={"question": "What am I missing for my jobs?"}).json()["answer"]
 
 
-def test_a_skill_another_account_uses_cant_be_renamed_but_your_own_can(a: TestClient, b: TestClient, engine: Engine) -> None:
+def test_nobody_can_change_another_accounts_skill_and_names_can_repeat(a: TestClient, b: TestClient, engine: Engine) -> None:
     python = _ids(engine)["python"]
 
-    assert b.patch(f"/skills/{python}", json={"name": "Snake"}).status_code == 409
-    assert b.post(f"/skills/{python}/aliases", json={"alias": "py3"}).status_code == 409
-    assert b.delete(f"/skills/{python}").status_code == 409
-    mine = b.post("/skills", json={"name": "Elixir"}).json()["id"]
-    assert b.patch(f"/skills/{mine}", json={"name": "Elixir Lang"}).status_code == 200
+    assert b.patch(f"/skills/{python}", json={"name": "Snake"}).status_code == 404
+    assert b.post(f"/skills/{python}/aliases", json={"alias": "py3"}).status_code == 404
+    assert b.delete(f"/skills/{python}").status_code == 404
+    mine = b.post("/skills", json={"name": "Python"})  # B's own "Python": the same name is fine
+    assert mine.status_code == 201 and mine.json()["id"] != python
+    assert b.patch(f"/skills/{mine.json()['id']}", json={"name": "Python 3"}).status_code == 200
+    assert b.post("/user-skills", json={"skill_id": mine.json()["id"]}).status_code == 201  # claiming it doesn't freeze A's
+    assert a.patch(f"/skills/{python}", json={"name": "Python Language"}).status_code == 200  # ...A renames freely
     with Session(engine) as db:
-        assert db.get(Skill, python).name == "Python"
+        assert db.get(Skill, python).name == "Python Language"

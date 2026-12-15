@@ -12,6 +12,7 @@ from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
+from tests.helpers import default_user
 from app.ai.schemas import ExtractedRequirement, ExtractionResult
 from app.core.services import skill_service
 from app.db.models import JobDescription, User
@@ -58,7 +59,7 @@ def client(engine: Engine) -> Iterator[TestClient]:
 
 def _skills(engine: Engine, *names: str) -> dict[str, int]:
     with Session(engine, autoflush=False) as db:
-        ids = {name: skill_service.create_skill(db, name).id for name in names}
+        ids = {name: skill_service.create_skill(db, default_user(db), name).id for name in names}
         db.commit()
     return ids
 

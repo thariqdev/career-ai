@@ -82,7 +82,7 @@ def match_context(db: Session, user: User) -> MatchContext:
             )
         )
     )
-    return MatchContext(skill_service.SkillIndex(db), claims, on_cv)
+    return MatchContext(skill_service.SkillIndex(db, user), claims, on_cv)
 
 
 def job_match(db: Session, user: User, job: JobDescription, context: MatchContext | None = None) -> JobMatch:
@@ -133,7 +133,7 @@ def job_match(db: Session, user: User, job: JobDescription, context: MatchContex
         else:
             add(None, requirement.requirement_text, requirement.is_required)
     # 3. Common skills the posting names that you haven't saved: missing by definition.
-    for suggestion in suggestion_service.suggest(db, job.raw_text, index.terms):
+    for suggestion in suggestion_service.suggest(db, user, job.raw_text, index.terms):
         add(None, suggestion.name, True)
 
     match = JobMatch(has_cv=bool(on_cv or claims), asked=list(asked))

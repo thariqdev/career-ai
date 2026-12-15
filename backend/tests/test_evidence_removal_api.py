@@ -12,6 +12,7 @@ from sqlalchemy import Engine, create_engine, func, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
+from tests.helpers import default_user
 from app.core.services import skill_service
 from app.db.models import Evidence, Skill, User, UserSkill, UserSkillEvidence
 from app.db.models.enums import EvidenceType
@@ -50,7 +51,7 @@ def client(engine: Engine) -> Iterator[TestClient]:
 
 def _claim(client: TestClient, engine: Engine, name: str = "Python") -> int:
     with Session(engine, autoflush=False) as db:
-        skill_id = skill_service.create_skill(db, name).id
+        skill_id = skill_service.create_skill(db, default_user(db), name).id
         db.commit()
     return client.post("/user-skills", json={"skill_id": skill_id}).json()["id"]
 
@@ -150,8 +151,10 @@ def test_unlinking_from_another_users_claim_is_404(client: TestClient, engine: E
     with Session(engine, autoflush=False) as db:
         other = User(email="other@example.com")
         evidence = Evidence(user=other, evidence_type=EvidenceType.PROJECT, title="Not yours")
-        claim = UserSkill(user=other, skill=Skill(name="Rust"))
-        db.add_all([other, evidence, claim])
+        db.add(other)
+        db.flush()
+        claim = UserSkill(user=other, skill=Skill(user_id=other.id, name="Rust"))
+        db.add_all([evidence, claim])
         db.flush()
         db.add(UserSkillEvidence(user_skill_id=claim.id, evidence_id=evidence.id))
         db.commit()

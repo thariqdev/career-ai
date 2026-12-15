@@ -15,6 +15,7 @@ from sqlalchemy import Engine, create_engine, func, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
+from tests.helpers import default_user
 from app.core.services import import_service, skill_service
 from app.dependencies import get_db
 from app.main import app
@@ -63,9 +64,9 @@ def _fill(client: TestClient, engine: Engine) -> None:
     """One of everything, through the real API."""
     _use(engine)
     with Session(engine, autoflush=False) as db:
-        python = skill_service.create_skill(db, "Python", "Languages")
+        python = skill_service.create_skill(db, default_user(db), "Python", "Languages")
         skill_service.add_alias(db, python, "py")
-        skill_service.create_skill(db, "Docker")
+        skill_service.create_skill(db, default_user(db), "Docker")
         db.commit()
     skills = {s["name"]: s["id"] for s in client.get("/skills").json()}
     project_id = client.post(

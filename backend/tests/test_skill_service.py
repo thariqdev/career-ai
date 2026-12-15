@@ -10,6 +10,7 @@ import pytest
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 
+from tests.helpers import default_user
 from app.core.exceptions import (
     AmbiguousSkillMatchError,
     DomainError,
@@ -39,7 +40,7 @@ def _counts(db: Session) -> tuple[int, int]:
 
 @pytest.fixture()
 def postgres(session: Session) -> Skill:
-    skill = skill_service.create_skill(session, "PostgreSQL", category="Database")
+    skill = skill_service.create_skill(session, default_user(session), "PostgreSQL", category="Database")
     skill_service.add_alias(session, skill, "Postgres")
     return skill
 
@@ -51,18 +52,18 @@ def postgres(session: Session) -> Skill:
 def test_resolve_by_name_ignores_case_and_surrounding_whitespace(
     session: Session, postgres: Skill, text: str
 ) -> None:
-    assert skill_service.resolve_skill(session, text) is postgres
+    assert skill_service.resolve_skill(session, default_user(session), text) is postgres
 
 
 def test_resolve_collapses_internal_whitespace(session: Session) -> None:
-    rest = skill_service.create_skill(session, "REST API")
+    rest = skill_service.create_skill(session, default_user(session), "REST API")
 
-    assert skill_service.resolve_skill(session, "  rest    api ") is rest
+    assert skill_service.resolve_skill(session, default_user(session), "  rest    api ") is rest
 
 
 def test_resolve_by_alias(session: Session, postgres: Skill) -> None:
-    assert skill_service.resolve_skill(session, "Postgres") is postgres
-    assert skill_service.resolve_skill(session, " POSTGRES ") is postgres
+    assert skill_service.resolve_skill(session, default_user(session), "Postgres") is postgres
+    assert skill_service.resolve_skill(session, default_user(session), " POSTGRES ") is postgres
 
 
 def test_unknown_text_returns_none_and_creates_nothing(
@@ -70,7 +71,7 @@ def test_unknown_text_returns_none_and_creates_nothing(
 ) -> None:
     before = _counts(session)
 
-    assert skill_service.resolve_skill(session, "Zorblax") is None
+    assert skill_service.resolve_skill(session, default_user(session), "Zorblax") is None
 
     assert _counts(session) == before
 
@@ -82,55 +83,55 @@ def test_unknown_text_returns_none_and_creates_nothing(
 def test_related_but_different_text_does_not_resolve(
     session: Session, existing_name: str, query: str
 ) -> None:
-    skill_service.create_skill(session, existing_name)
+    skill_service.create_skill(session, default_user(session), existing_name)
 
-    assert skill_service.resolve_skill(session, query) is None
+    assert skill_service.resolve_skill(session, default_user(session), query) is None
 
 
 @pytest.mark.parametrize("text", ["", "   ", "\t\n"])
 def test_blank_text_resolves_to_none(session: Session, postgres: Skill, text: str) -> None:
-    assert skill_service.resolve_skill(session, text) is None
+    assert skill_service.resolve_skill(session, default_user(session), text) is None
 
 
 def test_ambiguous_alias_on_two_skills_raises_instead_of_picking_one(session: Session) -> None:
     """Bypass the service to create the bad data the DB itself does not forbid."""
-    first = Skill(name="React.js")
-    second = Skill(name="React Native")
+    first = Skill(user_id=default_user(session).id, name="React.js")
+    second = Skill(user_id=default_user(session).id, name="React Native")
     session.add_all(
         [first, second, SkillAlias(skill=first, alias="React"), SkillAlias(skill=second, alias="react")]
     )
     session.commit()
 
     with pytest.raises(AmbiguousSkillMatchError):
-        skill_service.resolve_skill(session, "React")
+        skill_service.resolve_skill(session, default_user(session), "React")
 
 
 def test_name_match_and_alias_match_to_the_same_skill_is_not_ambiguous(
     session: Session,
 ) -> None:
-    skill = Skill(name="PostgreSQL")
+    skill = Skill(user_id=default_user(session).id, name="PostgreSQL")
     session.add_all([skill, SkillAlias(skill=skill, alias="postgresql")])
     session.commit()
 
-    assert skill_service.resolve_skill(session, "PostgreSQL") is skill
+    assert skill_service.resolve_skill(session, default_user(session), "PostgreSQL") is skill
 
 
 # --- create_skill ------------------------------------------------------------
 
 
 def test_create_skill_stores_stripped_display_name_as_typed(session: Session) -> None:
-    skill = skill_service.create_skill(session, "  FastAPI  ", category="Framework")
+    skill = skill_service.create_skill(session, default_user(session), "  FastAPI  ", category="Framework")
 
     assert skill.name == "FastAPI"
     assert skill.category == "Framework"
     assert skill.id is not None
-    assert skill_service.resolve_skill(session, "fastapi") is skill
+    assert skill_service.resolve_skill(session, default_user(session), "fastapi") is skill
 
 
 @pytest.mark.parametrize("name", ["", "   "])
 def test_create_skill_rejects_blank_name(session: Session, name: str) -> None:
     with pytest.raises(EmptySkillTextError):
-        skill_service.create_skill(session, name)
+        skill_service.create_skill(session, default_user(session), name)
 
     assert _counts(session) == (0, 0)
 
@@ -139,7 +140,7 @@ def test_create_skill_rejects_collision_with_existing_name_in_different_case(
     session: Session, postgres: Skill
 ) -> None:
     with pytest.raises(SkillNameCollisionError) as excinfo:
-        skill_service.create_skill(session, "postgresql")
+        skill_service.create_skill(session, default_user(session), "postgresql")
 
     assert "PostgreSQL" in str(excinfo.value)
     assert _counts(session) == (1, 1)
@@ -149,7 +150,7 @@ def test_create_skill_rejects_collision_with_an_existing_alias(
     session: Session, postgres: Skill
 ) -> None:
     with pytest.raises(SkillNameCollisionError):
-        skill_service.create_skill(session, "postgres")
+        skill_service.create_skill(session, default_user(session), "postgres")
 
     assert _counts(session) == (1, 1)
 
@@ -164,14 +165,14 @@ def test_add_alias_rejects_blank(session: Session, postgres: Skill, alias: str) 
 
 
 def test_add_alias_rejects_another_skills_name(session: Session, postgres: Skill) -> None:
-    mysql = skill_service.create_skill(session, "MySQL")
+    mysql = skill_service.create_skill(session, default_user(session), "MySQL")
 
     with pytest.raises(SkillNameCollisionError):
         skill_service.add_alias(session, mysql, "postgresql")
 
 
 def test_add_alias_rejects_another_skills_alias(session: Session, postgres: Skill) -> None:
-    mysql = skill_service.create_skill(session, "MySQL")
+    mysql = skill_service.create_skill(session, default_user(session), "MySQL")
 
     with pytest.raises(SkillNameCollisionError):
         skill_service.add_alias(session, mysql, "POSTGRES")
@@ -196,26 +197,26 @@ def test_add_alias_happy_path_stores_display_text_and_then_resolves(
     assert alias.alias == "PG"
     assert alias.skill is postgres
     assert alias in postgres.aliases
-    assert skill_service.resolve_skill(session, "pg") is postgres
+    assert skill_service.resolve_skill(session, default_user(session), "pg") is postgres
 
 
 # --- list_skills / get_skill (read-only helpers used by the API) ---------------
 
 
 def test_list_skills_is_ordered_by_name_and_sees_unflushed_skills(session: Session) -> None:
-    skill_service.create_skill(session, "Python")
-    skill_service.create_skill(session, "Docker")
-    session.add(Skill(name="PostgreSQL"))  # pending, never flushed by the caller
+    skill_service.create_skill(session, default_user(session), "Python")
+    skill_service.create_skill(session, default_user(session), "Docker")
+    session.add(Skill(user_id=default_user(session).id, name="PostgreSQL"))  # pending, never flushed by the caller
 
-    assert [s.name for s in skill_service.list_skills(session)] == ["Docker", "PostgreSQL", "Python"]
+    assert [s.name for s in skill_service.list_skills(session, default_user(session))] == ["Docker", "PostgreSQL", "Python"]
 
 
 def test_get_skill_returns_the_skill_or_none_and_creates_nothing(session: Session) -> None:
-    skill = skill_service.create_skill(session, "Python")
+    skill = skill_service.create_skill(session, default_user(session), "Python")
     before = _counts(session)
 
-    assert skill_service.get_skill(session, skill.id) is skill
-    assert skill_service.get_skill(session, 9999) is None
+    assert skill_service.get_skill(session, default_user(session), skill.id) is skill
+    assert skill_service.get_skill(session, default_user(session), 9999) is None
     assert _counts(session) == before
 
 

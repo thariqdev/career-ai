@@ -12,6 +12,7 @@ from sqlalchemy import Engine, create_engine, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
+from tests.helpers import default_user
 from app.core.services import skill_service
 from app.db.models import CVSkillPresence, JobRequirement, LearningResource, Skill, User, UserSkill
 from app.dependencies import get_db
@@ -54,7 +55,7 @@ def _free_extractor(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _skill(engine: Engine, name: str) -> int:
     with Session(engine, autoflush=False) as db:
-        skill_id = skill_service.create_skill(db, name).id
+        skill_id = skill_service.create_skill(db, default_user(db), name).id
         db.commit()
     return skill_id
 
@@ -238,21 +239,24 @@ def test_both_claimed_is_refused_and_nothing_changes(client: TestClient, engine:
     assert _progress_by_skill(client) == {source_id: "finished"}
 
 
-def test_a_skill_another_account_uses_is_never_merged(client: TestClient, engine: Engine) -> None:
-    """Stage 97: the dictionary is shared, so merging would move another account's claim."""
-    target_id = _skill(engine, "Python")
-    source_id = _skill(engine, "Pythonn")
-    my_claim_id = _claim(client, source_id)
+def test_another_accounts_skill_can_never_be_merged_into_yours(client: TestClient, engine: Engine) -> None:
+    """Stage 103: skills belong to one account, so another account's skill is simply not found."""
+    mine = _skill(engine, "Python")
+    my_claim_id = _claim(client, mine)
     with Session(engine, autoflush=False) as db:
-        db.add(UserSkill(user=User(email="other@example.com"), skill_id=target_id))
+        other = User(email="other@example.com")
+        db.add(other)
+        db.flush()
+        theirs = Skill(user_id=other.id, name="Pythonn")
+        db.add(theirs)
         db.commit()
+        theirs_id = theirs.id
 
-    response = _merge(client, source_id, target_id)
-
-    assert response.status_code == 409 and "another account" in response.json()["detail"]
+    assert _merge(client, theirs_id, mine).status_code == 404
+    assert _merge(client, mine, theirs_id).status_code == 404
     with Session(engine) as db:
-        assert db.get(UserSkill, my_claim_id).skill_id == source_id  # nothing moved
-        assert db.get(Skill, source_id) is not None
+        assert db.get(UserSkill, my_claim_id).skill_id == mine  # nothing moved
+        assert db.get(Skill, theirs_id) is not None
 
 
 def test_merging_into_itself_is_refused(client: TestClient, engine: Engine) -> None:

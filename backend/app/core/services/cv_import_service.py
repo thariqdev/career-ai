@@ -139,12 +139,12 @@ def check_pasted_text(text: str) -> str:
 
 def scan_cv(db: Session, user: User, text: str) -> CVScan:
     """Which saved skills this CV mentions, and which "on my CV" skills it doesn't. Read-only."""
-    proposals = SkillListExtractor(skill_service.skill_terms(db)).extract_requirements(text)
+    proposals = SkillListExtractor(skill_service.skill_terms(db, user)).extract_requirements(text)
 
     found_by_id: dict[int, tuple[Skill, str]] = {}
     for proposal in proposals.requirements:
         try:
-            skill = skill_service.resolve_skill(db, proposal.text)
+            skill = skill_service.resolve_skill(db, user, proposal.text)
         except AmbiguousSkillMatchError:
             continue  # a broken taxonomy never breaks the scan; that skill is just skipped
         if skill is not None and skill.id not in found_by_id:
@@ -163,7 +163,7 @@ def scan_cv(db: Session, user: User, text: str) -> CVScan:
     ]
     missing_ids = on_cv_ids - found_by_id.keys()
     on_cv_not_found = (
-        list(db.scalars(select(Skill).where(Skill.id.in_(missing_ids)).order_by(Skill.name)))
+        list(db.scalars(select(Skill).where(Skill.id.in_(missing_ids), Skill.user_id == user.id).order_by(Skill.name)))
         if missing_ids
         else []
     )
@@ -171,5 +171,5 @@ def scan_cv(db: Session, user: User, text: str) -> CVScan:
         characters=len(text),
         found=found,
         on_cv_not_found=on_cv_not_found,
-        suggestions=suggestion_service.suggest(db, text),
+        suggestions=suggestion_service.suggest(db, user, text),
     )

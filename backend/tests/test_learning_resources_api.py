@@ -12,6 +12,7 @@ from sqlalchemy import Engine, create_engine, func, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
+from tests.helpers import default_user
 from app.core.services import learning_service, skill_service
 from app.db.models import LearningResource
 from app.db.models.enums import LearningMode
@@ -53,7 +54,7 @@ def client(engine: Engine) -> Iterator[TestClient]:
 
 def _create_skill(engine: Engine, name: str) -> int:
     with Session(engine, autoflush=False) as db:
-        skill = skill_service.create_skill(db, name)
+        skill = skill_service.create_skill(db, default_user(db), name)
         db.commit()
         return skill.id
 

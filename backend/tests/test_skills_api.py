@@ -14,6 +14,7 @@ from sqlalchemy import Engine, create_engine, func, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
+from tests.helpers import default_user
 from app.core.exceptions import SkillNameCollisionError
 from app.core.services.user_service import get_or_create_default_user
 from app.db.models import CVSkillPresence, JobDescription, JobRequirement, Skill, SkillAlias
@@ -450,7 +451,7 @@ def test_resolve_without_text_is_422(client: TestClient) -> None:
 def test_resolve_ambiguous_data_is_409(client: TestClient, engine: Engine) -> None:
     """Bypass the service to create the bad data the DB itself does not forbid."""
     with Session(engine) as db:
-        first, second = Skill(name="React.js"), Skill(name="React Native")
+        first, second = Skill(user_id=default_user(db).id, name="React.js"), Skill(user_id=default_user(db).id, name="React Native")
         db.add_all(
             [first, second, SkillAlias(skill=first, alias="React"), SkillAlias(skill=second, alias="react")]
         )
@@ -480,8 +481,8 @@ def test_failed_write_leaves_no_partial_data(
     """If the service flushes a row and THEN raises, the route never commits: rolled back."""
     from app.api import skills as skills_api
 
-    def flush_then_fail(db: Session, name: str, category: str | None = None) -> Skill:
-        db.add(Skill(name="Ghost"))
+    def flush_then_fail(db: Session, user, name: str, category: str | None = None) -> Skill:
+        db.add(Skill(user_id=default_user(db).id, name="Ghost"))
         db.flush()
         raise SkillNameCollisionError(name, "Ghost")
 

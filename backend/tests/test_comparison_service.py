@@ -10,6 +10,7 @@ import pytest
 from sqlalchemy import create_engine, event, func, select
 from sqlalchemy.orm import Session
 
+from tests.helpers import default_user
 from app.core.services import comparison_service, skill_service, verification_service
 from app.db.models import (
     ComparisonResult,
@@ -110,7 +111,7 @@ def test_unmapped_requirement_is_not_verified(session: Session) -> None:
 
 def test_mapped_requirement_without_a_user_skill_is_not_verified(session: Session) -> None:
     user = _user(session)
-    python = skill_service.create_skill(session, "Python")
+    python = skill_service.create_skill(session, default_user(session), "Python")
     job = _job(session, user)
     _requirement(session, job, skill=python)
 
@@ -124,7 +125,7 @@ def test_mapped_requirement_without_a_user_skill_is_not_verified(session: Sessio
 
 def test_provisional_user_skill_is_reported_as_provisional(session: Session) -> None:
     user = _user(session)
-    python = skill_service.create_skill(session, "Python")
+    python = skill_service.create_skill(session, default_user(session), "Python")
     user_skill = _claim(session, user, python)
     job = _job(session, user)
     _requirement(session, job, skill=python)
@@ -138,7 +139,7 @@ def test_provisional_user_skill_is_reported_as_provisional(session: Session) -> 
 
 def test_verified_user_skill_links_exactly_its_evidence(session: Session) -> None:
     user = _user(session)
-    python = skill_service.create_skill(session, "Python")
+    python = skill_service.create_skill(session, default_user(session), "Python")
     user_skill = _claim(session, user, python)
     first = _evidence(session, user, "FundsApp repo")
     second = _evidence(session, user, "Py cert")
@@ -159,7 +160,7 @@ def test_verified_user_skill_links_exactly_its_evidence(session: Session) -> Non
 
 def test_partial_user_skill_with_one_evidence(session: Session) -> None:
     user = _user(session)
-    python = skill_service.create_skill(session, "Python")
+    python = skill_service.create_skill(session, default_user(session), "Python")
     user_skill = _claim(session, user, python)
     evidence = _evidence(session, user, "Side project")
     _verify_legitimately(session, user_skill, [evidence], VerificationStatus.PARTIAL)
@@ -178,7 +179,7 @@ def test_evidence_less_verified_or_partial_claim_is_capped_to_provisional(
 ) -> None:
     """Data written around verification_service must never be repeated as a claim."""
     user = _user(session)
-    python = skill_service.create_skill(session, "Python")
+    python = skill_service.create_skill(session, default_user(session), "Python")
     user_skill = _claim(session, user, python, status=claimed)
     job = _job(session, user)
     _requirement(session, job, skill=python)
@@ -195,7 +196,7 @@ def test_evidence_less_verified_or_partial_claim_is_capped_to_provisional(
 def test_another_users_user_skill_is_never_used(session: Session) -> None:
     user_a = _user(session, "a@example.com")
     user_b = _user(session, "b@example.com")
-    python = skill_service.create_skill(session, "Python")
+    python = skill_service.create_skill(session, default_user(session), "Python")
     b_skill = _claim(session, user_b, python)
     b_evidence = _evidence(session, user_b, "B's project")
     _verify_legitimately(session, b_skill, [b_evidence], VerificationStatus.VERIFIED)
@@ -213,8 +214,8 @@ def test_multiple_requirements_produce_one_result_each_in_requirement_id_order(
     session: Session,
 ) -> None:
     user = _user(session)
-    python = skill_service.create_skill(session, "Python")
-    postgres = skill_service.create_skill(session, "PostgreSQL")
+    python = skill_service.create_skill(session, default_user(session), "Python")
+    postgres = skill_service.create_skill(session, default_user(session), "PostgreSQL")
     job = _job(session, user)
     requirements = [
         _requirement(session, job, skill=postgres),
@@ -253,7 +254,7 @@ def test_requirements_are_queried_with_an_explicit_order_by(session: Session) ->
 
 def test_is_required_does_not_influence_status(session: Session) -> None:
     user = _user(session)
-    python = skill_service.create_skill(session, "Python")
+    python = skill_service.create_skill(session, default_user(session), "Python")
     user_skill = _claim(session, user, python)
     evidence = _evidence(session, user, "FundsApp repo")
     _verify_legitimately(session, user_skill, [evidence], VerificationStatus.VERIFIED)
@@ -268,7 +269,7 @@ def test_is_required_does_not_influence_status(session: Session) -> None:
 
 def test_results_are_append_only_snapshots(session: Session) -> None:
     user = _user(session)
-    python = skill_service.create_skill(session, "Python")
+    python = skill_service.create_skill(session, default_user(session), "Python")
     user_skill = _claim(session, user, python)
     job = _job(session, user)
     requirement = _requirement(session, job, skill=python)
@@ -294,7 +295,7 @@ def test_results_are_append_only_snapshots(session: Session) -> None:
 
 def test_comparison_does_not_change_user_skill_or_its_evidence_links(session: Session) -> None:
     user = _user(session)
-    python = skill_service.create_skill(session, "Python")
+    python = skill_service.create_skill(session, default_user(session), "Python")
     user_skill = _claim(session, user, python)
     evidence = [_evidence(session, user, "one"), _evidence(session, user, "two")]
     _verify_legitimately(session, user_skill, evidence, VerificationStatus.VERIFIED)
@@ -333,7 +334,7 @@ def _count(db: Session, model: type) -> int:
 
 def _held_skill(db: Session, user: User, name: str, status: VerificationStatus) -> Skill:
     """A skill the user holds at `status` (PROVISIONAL, PARTIAL or VERIFIED), set up legitimately."""
-    skill = skill_service.create_skill(db, name)
+    skill = skill_service.create_skill(db, default_user(db), name)
     user_skill = _claim(db, user, skill)
     if status is not VerificationStatus.PROVISIONAL:
         evidence = [_evidence(db, user, f"{name} evidence")]
@@ -345,8 +346,8 @@ def test_latest_results_returns_only_the_highest_id_result_per_requirement(
     session: Session,
 ) -> None:
     user = _user(session)
-    python = skill_service.create_skill(session, "Python")
-    postgres = skill_service.create_skill(session, "PostgreSQL")
+    python = skill_service.create_skill(session, default_user(session), "Python")
+    postgres = skill_service.create_skill(session, default_user(session), "PostgreSQL")
     job = _job(session, user)
     requirements = [
         _requirement(session, job, skill=python),
@@ -422,7 +423,7 @@ def test_a_requirement_never_compared_is_absent_and_nothing_is_run(session: Sess
 def test_a_gap_disappears_once_verified_but_the_history_stays(session: Session) -> None:
     """Why gaps are derived, not stored: a stored gap row would now be stale."""
     user = _user(session)
-    python = skill_service.create_skill(session, "Python")
+    python = skill_service.create_skill(session, default_user(session), "Python")
     user_skill = _claim(session, user, python)
     job = _job(session, user)
     requirement = _requirement(session, job, skill=python)
@@ -452,7 +453,7 @@ def test_skill_gaps_exclude_verified_and_include_the_three_other_statuses(
     verified = _held_skill(session, user, "Verified", VerificationStatus.VERIFIED)
     partial = _held_skill(session, user, "Partial", VerificationStatus.PARTIAL)
     provisional = _held_skill(session, user, "Provisional", VerificationStatus.PROVISIONAL)
-    unheld = skill_service.create_skill(session, "Unheld")  # no UserSkill -> NOT_VERIFIED
+    unheld = skill_service.create_skill(session, default_user(session), "Unheld")  # no UserSkill -> NOT_VERIFIED
     job = _job(session, user)
     for skill in (verified, partial, provisional, unheld):
         _requirement(session, job, skill=skill)
@@ -509,7 +510,7 @@ def test_gaps_are_ordered_required_first_then_by_requirement_id(session: Session
 def test_is_required_affects_only_ordering_not_inclusion(session: Session) -> None:
     user = _user(session)
     verified = _held_skill(session, user, "Verified", VerificationStatus.VERIFIED)
-    unheld = skill_service.create_skill(session, "Unheld")
+    unheld = skill_service.create_skill(session, default_user(session), "Unheld")
     job = _job(session, user)
     optional_gap = _requirement(session, job, skill=unheld, is_required=False)
     required_gap = _requirement(session, job, skill=unheld, is_required=True)
@@ -525,7 +526,7 @@ def test_is_required_affects_only_ordering_not_inclusion(session: Session) -> No
 
 def test_results_and_gaps_are_scoped_to_the_given_job_description(session: Session) -> None:
     user = _user(session)
-    python = skill_service.create_skill(session, "Python")
+    python = skill_service.create_skill(session, default_user(session), "Python")
     _claim(session, user, python)
     first_job = _job(session, user)
     second_job = _job(session, user)

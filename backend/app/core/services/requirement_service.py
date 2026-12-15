@@ -47,7 +47,7 @@ from app.ai.client import RequirementExtractor
 from app.ai.schemas import ExtractedRequirement
 from app.core.exceptions import AmbiguousSkillMatchError, RequirementsAlreadyExistError
 from app.core.services import skill_service
-from app.db.models import DismissedRequirement, JobDescription, JobRequirement, Skill
+from app.db.models import DismissedRequirement, JobDescription, JobRequirement, Skill, User
 
 REJECTED_BLANK = "blank requirement text"
 REJECTED_NOT_GROUNDED = "not found in job description text"
@@ -73,12 +73,12 @@ class ExtractionOutcome:
     linked: list[JobRequirement] = field(default_factory=list)
 
 
-def _map_skill(db: Session, mention: str | None) -> Skill | None:
+def _map_skill(db: Session, user: User, mention: str | None) -> Skill | None:
     """Map a skill mention through the taxonomy only; never create, never guess."""
     if mention is None or not mention.strip():
         return None
     try:
-        return skill_service.resolve_skill(db, mention)
+        return skill_service.resolve_skill(db, user, mention)
     except AmbiguousSkillMatchError:
         return None
 
@@ -129,7 +129,7 @@ def extract_new_requirements(
     )
     dismissed = _dismissed_skill_ids(db, job_description)
     existing_skill_ids = {r.skill_id for r in existing if r.skill_id is not None}
-    linked = _link_skillless(db, existing, existing_skill_ids | dismissed)
+    linked = _link_skillless(db, job_description.user, existing, existing_skill_ids | dismissed)
     existing_texts = {skill_service.normalize_text(r.requirement_text) for r in existing}
     existing_skill_ids |= {r.skill_id for r in linked}
 
@@ -146,7 +146,7 @@ def extract_new_requirements(
 
 
 def _link_skillless(
-    db: Session, existing: list[JobRequirement], blocked_skill_ids: set[int]
+    db: Session, user: User, existing: list[JobRequirement], blocked_skill_ids: set[int]
 ) -> list[JobRequirement]:
     """Give a skill to existing requirements that have none and whose text names one exactly.
 
@@ -157,7 +157,7 @@ def _link_skillless(
     for requirement in existing:
         if requirement.skill_id is not None:
             continue
-        skill = _map_skill(db, requirement.requirement_text)
+        skill = _map_skill(db, user, requirement.requirement_text)
         if skill is None or skill.id in blocked_skill_ids:
             continue
         requirement.skill = skill
@@ -193,7 +193,7 @@ def _validate_and_store(
         elif normalized in existing_texts:
             rejected.append(RejectedRequirement(item, REJECTED_EXISTING))
         else:
-            skill = _map_skill(db, item.skill_mention)
+            skill = _map_skill(db, job_description.user, item.skill_mention)
             if skill is not None and skill.id in existing_skill_ids:
                 rejected.append(RejectedRequirement(item, REJECTED_EXISTING))
                 continue

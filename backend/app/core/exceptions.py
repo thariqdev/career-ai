@@ -360,12 +360,3 @@ class AccountClaimError(DomainError):
     """The built-in user can't be claimed (missing, or it already has a password)."""
 
 
-class SkillSharedError(DomainError):
-    """The skill dictionary is shared: one account may not rename, merge or delete a skill
-    (or change its nicknames) while another account uses it."""
-
-    def __init__(self, skill_name: str) -> None:
-        super().__init__(
-            f'"{skill_name}" is also used by another account, so it can\'t be renamed, merged, '
-            "deleted or have its nicknames changed."
-        )

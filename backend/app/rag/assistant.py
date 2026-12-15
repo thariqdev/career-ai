@@ -219,9 +219,9 @@ def configured_rewriter() -> ChatModel | None:
     )
 
 
-def _saved_skills(db: Session) -> dict[int, tuple[str, list[str]]]:
+def _saved_skills(db: Session, user: User) -> dict[int, tuple[str, list[str]]]:
     """{skill_id: (name, [name, *aliases])} for the action detector."""
-    return {s.id: (s.name, [s.name, *(a.alias for a in s.aliases)]) for s in db.scalars(select(Skill))}
+    return {s.id: (s.name, [s.name, *(a.alias for a in s.aliases)]) for s in db.scalars(select(Skill).where(Skill.user_id == user.id))}
 
 
 def note_texts(chunks: list[Chunk]) -> list[str]:
@@ -328,7 +328,7 @@ def prepare(
 
     # Stage 78: a request to change something ("Mark React as studying") is answered with
     # a proposal to confirm, not a search. Rules decide (app/rag/actions.py), never the model.
-    action = detect_action(question, _saved_skills(db))
+    action = detect_action(question, _saved_skills(db, user))
     if action is not None:
         return Prepared(question, [], 0, "bm25", None, (), action)
 

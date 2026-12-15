@@ -12,6 +12,7 @@ from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
+from tests.helpers import default_user
 from app.core.services import skill_service
 from app.db.models import Project, User
 from app.dependencies import get_db
@@ -222,7 +223,7 @@ def test_pointing_evidence_at_someone_elses_record_is_404(client: TestClient, en
 
 def test_editing_evidence_never_changes_a_skills_status(client: TestClient, engine: Engine) -> None:
     with Session(engine, autoflush=False) as db:
-        skill_id = skill_service.create_skill(db, "Python").id
+        skill_id = skill_service.create_skill(db, default_user(db), "Python").id
         db.commit()
     claim_id = client.post("/user-skills", json={"skill_id": skill_id}).json()["id"]
     evidence = _evidence(client)

@@ -12,6 +12,7 @@ from sqlalchemy import Engine, create_engine, func, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
+from tests.helpers import default_user
 from app.core.services import skill_service, suggestion_service
 from app.core.skill_catalog import CATALOG, EXACT_CASE
 from app.db.models import JobDescription, Skill, User
@@ -50,7 +51,7 @@ def client(engine: Engine) -> Iterator[TestClient]:
 
 def _skill(engine: Engine, name: str, *aliases: str) -> None:
     with Session(engine, autoflush=False) as db:
-        skill = skill_service.create_skill(db, name)
+        skill = skill_service.create_skill(db, default_user(db), name)
         for alias in aliases:
             skill_service.add_alias(db, skill, alias)
         db.commit()
@@ -58,7 +59,7 @@ def _skill(engine: Engine, name: str, *aliases: str) -> None:
 
 def _suggest(engine: Engine, text: str) -> list[tuple[str, str]]:
     with Session(engine) as db:
-        return [(s.name, s.matched_text) for s in suggestion_service.suggest(db, text)]
+        return [(s.name, s.matched_text) for s in suggestion_service.suggest(db, default_user(db), text)]
 
 
 CV = (

@@ -12,6 +12,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from tests.helpers import default_user
 from app.db.models import Evidence, Project, Skill, User
 from app.db.models.enums import EvidenceType, VerificationStatus
 from app.db.models.user_skill import UserSkill, UserSkillEvidence
@@ -29,7 +30,7 @@ def session() -> Iterator[Session]:
 
 def test_user_skill_defaults_to_provisional(session: Session) -> None:
     user = User(email="dev@example.com")
-    skill = Skill(name="Python")
+    skill = Skill(user_id=default_user(session).id, name="Python")
     user_skill = UserSkill(user=user, skill=skill)
 
     session.add_all([user, skill, user_skill])
@@ -42,7 +43,7 @@ def test_user_skill_defaults_to_provisional(session: Session) -> None:
 
 def test_a_user_cannot_have_two_rows_for_the_same_skill(session: Session) -> None:
     user = User(email="dev@example.com")
-    skill = Skill(name="Python")
+    skill = Skill(user_id=default_user(session).id, name="Python")
     session.add_all(
         [user, skill, UserSkill(user=user, skill=skill)]
     )
@@ -62,10 +63,10 @@ def test_one_evidence_record_can_back_multiple_skill_claims(session: Session) ->
     )
 
     python_skill = UserSkill(
-        user=user, skill=Skill(name="Python"), status=VerificationStatus.VERIFIED
+        user=user, skill=Skill(user_id=default_user(session).id, name="Python"), status=VerificationStatus.VERIFIED
     )
     fastapi_skill = UserSkill(
-        user=user, skill=Skill(name="FastAPI"), status=VerificationStatus.VERIFIED
+        user=user, skill=Skill(user_id=default_user(session).id, name="FastAPI"), status=VerificationStatus.VERIFIED
     )
 
     session.add_all(

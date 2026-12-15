@@ -5,6 +5,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
+from tests.helpers import default_user
 from app.core.skill_catalog import CATALOG
 from app.rag import generate, sanitize
 from app.rag.chunker import build_chunks
@@ -136,12 +137,12 @@ def test_known_skill_names_cover_the_catalogue_and_saved_nicknames() -> None:
     engine = create_engine("sqlite://", poolclass=StaticPool)
     Base.metadata.create_all(engine)
     with Session(engine, autoflush=False) as db:
-        skill = Skill(name="Fooscript")
+        skill = Skill(user_id=default_user(db).id, name="Fooscript")
         db.add(skill)
         db.flush()
         db.add(SkillAlias(skill_id=skill.id, alias="FS-Lang"))
         db.flush()
-        known = known_skill_names(db)
+        known = known_skill_names(db, default_user(db))
     engine.dispose()
 
     assert {"kubernetes", "javascript", "js", "fooscript", "fs-lang"} <= known
