@@ -293,3 +293,30 @@ def test_brackets_are_only_trimmed_when_unbalanced(client: TestClient) -> None:
     assert _tidy("Initech ( )") == "Initech"
     assert _tidy("(Remote") == "Remote"
     assert _tidy("Acme)") == "Acme"
+
+
+TWO_PAGES = """Jane Doe
+EDUCATION
+Bachelor of Computer Applications (BCA) | Example College 2020 - 2023
+TRAINING & INTERNSHIP
+MEARN Stack Development - Luminar Technolab
+PROJECTS
+FundsApp | Enterprise Mutual Fund Investment Platform
+- Built 15+ REST APIs.
+Rudo | Mutual Fund Platform
+- Built dashboards.
+PROJECTS (continued)
+Career AI | Full Stack Job Readiness Platform with RAG Assistant
+- Built the RAG assistant.
+Talk to Jane | RAG Portfolio Assistant
+- Built a portfolio site.
+"""
+
+
+def test_projects_survive_a_long_tagline_and_a_continued_heading(client: TestClient) -> None:
+    body = _drafts(client, TWO_PAGES)
+    assert [p["name"] for p in body["projects"]] == [
+        "FundsApp", "Rudo", "Career AI", "Talk to Jane",
+    ]
+    # Page 2 no longer leaks into Education, and Training ends it.
+    assert [e["institution"] for e in body["educations"]] == ["Example College"]

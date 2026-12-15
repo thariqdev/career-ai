@@ -72,12 +72,18 @@ _HEADINGS = {
         "publications", "activities", "extracurricular activities", "volunteering",
         "volunteer experience", "courses", "coursework", "relevant coursework",
         "declaration", "personal details", "strengths", "tools", "technologies",
+        "training", "training & internship", "training and internship", "trainings",
+        "training & certifications", "training and certifications",
     },
 }
 
 
+_CONTINUED = re.compile(r"\s*[\(\[]?\s*(?:continued|cont\.?)\s*[\)\]]?\s*$", re.IGNORECASE)
+
+
 def _heading_kind(line: str) -> str | None:
-    key = normalize_text(line).strip(":- ")
+    # A heading repeated on the next page: "PROJECTS (continued)" is still "Projects".
+    key = _CONTINUED.sub("", normalize_text(line)).strip(":- ")
     if len(key.split()) > 4:
         return None
     for kind, names in _HEADINGS.items():
@@ -183,11 +189,15 @@ def _is_header_like(line: _Line) -> bool:
 
 
 def _is_title_like(line: _Line) -> bool:
-    """Starts an entry when a section has no dates: short, no full stop, not just a link."""
+    """Starts an entry when a section has no dates: short name, no full stop, not just a link."""
     text = line.text
+    # "FundsApp | Enterprise Mutual Fund Investment Platform": the name before the "|" is
+    # what has to be short; the tagline after it may run on (the whole line stays capped).
+    name = text.split("|", 1)[0]
     return (
         not line.bullet
-        and len(text.split()) <= 6
+        and len(name.split()) <= 6
+        and len(text.split()) <= _SHORT_WORDS
         and not text.endswith(".")
         and _URL.sub("", text).strip(" |,–—-:()") != ""
     )
