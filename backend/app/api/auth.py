@@ -54,11 +54,9 @@ def sign_up(payload: SignUp, response: Response, db: Session = Depends(get_db)) 
 
 
 @router.post("/login", response_model=UserResponse)
-def log_in(payload: LogIn, response: Response, db: Session = Depends(get_db)) -> User:
-    try:
-        user = auth_service.log_in(db, payload.email, payload.password)
-    finally:
-        db.commit()  # keep the failed-login count even when the login is refused
+def log_in(payload: LogIn, request: Request, response: Response, db: Session = Depends(get_db)) -> User:
+    client = request.client.host if request.client else ""
+    user = auth_service.log_in(db, payload.email, payload.password, client)
     _start_session(db, user, response)
     return user
 

@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.exc import DBAPIError
 
 from app.api import (
     assistant,
@@ -24,7 +25,7 @@ from app.api import (
     skills,
     user_skills,
 )
-from app.api.errors import domain_error_handler
+from app.api.errors import database_value_error_handler, domain_error_handler, overflow_error_handler
 from app import demo as demo_mode
 from app.core.exceptions import DomainError
 from app.dependencies import get_current_user
@@ -47,6 +48,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(title="Career AI API", version="0.1.0", lifespan=lifespan)
 
 app.add_exception_handler(DomainError, domain_error_handler)
+app.add_exception_handler(DBAPIError, database_value_error_handler)
+app.add_exception_handler(OverflowError, overflow_error_handler)
 
 # Dev-only CORS allow-list: there is no auth yet, so this is intentionally narrow —
 # specific local frontend origins, never "*" — and will need revisiting once real

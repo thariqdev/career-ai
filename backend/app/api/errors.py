@@ -6,6 +6,7 @@ The body matches FastAPI's own error shape: {"detail": "<message>"}.
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import DBAPIError
 
 from app.core.exceptions import (
     AccountLockedError,
@@ -106,3 +107,34 @@ def _status_for(error: DomainError) -> int:
 
 async def domain_error_handler(request: Request, error: DomainError) -> JSONResponse:
     return JSONResponse(status_code=_status_for(error), content={"detail": str(error)})
+
+
+# --- bad values the database itself refuses ---------------------------------------------
+# A number too big for a database integer (a made-up id like 3000000000) or a NUL character
+# in text makes PostgreSQL refuse the statement. That is the caller's mistake, not a server
+# fault, so it is a 422 instead of a 500. Matched by PostgreSQL's own error codes; anything
+# else is re-raised and stays a 500.
+
+_POSTGRES_CODE_MESSAGES = {
+    "22003": "A number in your request is too large.",  # numeric_value_out_of_range
+    "22021": "Text can't contain null (0x00) characters.",  # character_not_in_repertoire
+}
+
+
+def _postgres_code(error: DBAPIError) -> str | None:
+    details = error.orig.args[0] if getattr(error.orig, "args", None) else None
+    return details.get("C") if isinstance(details, dict) else None  # pg8000: a dict of fields
+
+
+async def database_value_error_handler(request: Request, error: DBAPIError) -> JSONResponse:
+    message = _POSTGRES_CODE_MESSAGES.get(_postgres_code(error) or "")
+    if message is None:
+        raise error
+    return JSONResponse(status_code=422, content={"detail": message})
+
+
+async def overflow_error_handler(request: Request, error: OverflowError) -> JSONResponse:
+    # SQLite (used by the tests) raises this one for an id past 64 bits.
+    if "too large" not in str(error).lower():
+        raise error
+    return JSONResponse(status_code=422, content={"detail": _POSTGRES_CODE_MESSAGES["22003"]})

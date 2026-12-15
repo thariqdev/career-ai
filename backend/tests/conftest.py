@@ -19,7 +19,10 @@ def _no_local_ai_reader(monkeypatch: pytest.MonkeyPatch) -> None:
                  "SMTP_USER", "SMTP_PASSWORD", "SMTP_HOST", "SMTP_PORT", "MAIL_FROM", "APP_URL"):
         monkeypatch.delenv(name, raising=False)  # tests never call a hosted AI API or send email
     from app import dependencies
+    from app.core import login_throttle
     from app.rag import vector_store
+
+    login_throttle.reset()  # wrong-password counts are kept in memory: start each test clean
 
     # Accounts (stage 97): tests written before login run as the old built-in user when no
     # session cookie is sent. tests/test_auth.py switches this off to test real logins.

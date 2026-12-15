@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from app import dependencies
+from app.core import login_throttle
 from app.core.services import auth_service
 from app.db.models import AuthSession, User
 from app.dependencies import SESSION_COOKIE, get_db
@@ -93,7 +94,7 @@ def test_wrong_password_and_unknown_email_get_the_same_answer(client: TestClient
     assert client.get("/auth/me").status_code == 401
 
 
-def test_five_wrong_passwords_lock_the_account_for_a_while(client: TestClient, engine: Engine) -> None:
+def test_five_wrong_passwords_lock_that_address_for_a_while(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     _signup(client)
     client.post("/auth/logout")
     for _ in range(auth_service.MAX_FAILED_LOGINS):
@@ -102,10 +103,32 @@ def test_five_wrong_passwords_lock_the_account_for_a_while(client: TestClient, e
     locked = client.post("/auth/login", json={"email": "thariq@example.com", "password": PASSWORD})
     assert locked.status_code == 429 and "Try again" in locked.json()["detail"]
 
-    with Session(engine) as db:  # the lock runs out
-        db.scalar(select(User)).locked_until = datetime.now(timezone.utc) - timedelta(seconds=1)
-        db.commit()
+    later = datetime.now(timezone.utc) + timedelta(minutes=auth_service.LOCK_MINUTES, seconds=1)
+    monkeypatch.setattr(login_throttle, "_now", lambda: later)  # the lock runs out
     assert client.post("/auth/login", json={"email": "thariq@example.com", "password": PASSWORD}).status_code == 200
+
+
+def test_a_stranger_cannot_lock_the_owner_out(client: TestClient) -> None:
+    _signup(client)
+    client.post("/auth/logout")
+    stranger = TestClient(app, client=("203.0.113.9", 4000))
+    for _ in range(auth_service.MAX_FAILED_LOGINS):
+        stranger.post("/auth/login", json={"email": "thariq@example.com", "password": "guess-guess"})
+    assert stranger.post("/auth/login", json={"email": "thariq@example.com", "password": PASSWORD}).status_code == 429
+
+    owner = client.post("/auth/login", json={"email": "thariq@example.com", "password": PASSWORD})
+    assert owner.status_code == 200  # a different address: not locked
+
+
+def test_an_unknown_email_locks_like_a_real_one(client: TestClient) -> None:
+    _signup(client)
+    client.post("/auth/logout")
+    for email in ("thariq@example.com", "nobody@example.com"):
+        for _ in range(auth_service.MAX_FAILED_LOGINS):
+            client.post("/auth/login", json={"email": email, "password": "guess-guess"})
+    real = client.post("/auth/login", json={"email": "thariq@example.com", "password": PASSWORD})
+    unknown = client.post("/auth/login", json={"email": "nobody@example.com", "password": PASSWORD})
+    assert real.status_code == unknown.status_code == 429  # no way to tell which has an account
 
 
 def test_sign_up_rules(client: TestClient) -> None:

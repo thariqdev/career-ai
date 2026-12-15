@@ -9,9 +9,11 @@ A login creates a SESSION: a long random token (secrets.token_urlsafe) that the 
 keeps in an HttpOnly cookie. Only the token's SHA-256 is stored, so the database alone
 can't be used to log in. Sessions last SESSION_DAYS; logging out deletes the row.
 
-Guessing is slowed down: after MAX_FAILED_LOGINS wrong passwords the account is locked
-for LOCK_MINUTES. Unknown emails and wrong passwords get the same answer, and a dummy
-hash is checked for unknown emails, so the reply doesn't reveal which emails exist.
+Guessing is slowed down (app/core/login_throttle.py): after MAX_FAILED_LOGINS wrong
+passwords from one address, that address is refused for LOCK_MINUTES. It is per address,
+so a stranger can't lock the owner out. Unknown emails and wrong passwords get the same
+answer (and the same lock), and a dummy hash is checked for unknown emails, so the reply
+doesn't reveal which emails exist.
 
 Same conventions as the other services: flush, never commit (the route commits).
 """
@@ -26,9 +28,9 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from app.core import login_throttle
 from app.core.exceptions import (
     AccountClaimError,
-    AccountLockedError,
     EmailTakenError,
     InvalidCredentialsError,
     InvalidEmailError,
@@ -39,8 +41,8 @@ from app.core.exceptions import (
 from app.db.models import AuthSession, PasswordReset, User
 
 SESSION_DAYS = 30
-MAX_FAILED_LOGINS = 5
-LOCK_MINUTES = 5
+MAX_FAILED_LOGINS = login_throttle.MAX_FAILED_LOGINS
+LOCK_MINUTES = login_throttle.LOCK_MINUTES
 RESET_MINUTES = 30  # a forgot-password link works this long, once
 MAX_RESETS_PER_HOUR = 3  # per account, so nobody can flood someone's inbox
 MIN_PASSWORD_CHARS = 8
@@ -111,26 +113,21 @@ def sign_up(db: Session, email: str, password: str, full_name: str | None = None
     return user
 
 
-def log_in(db: Session, email: str, password: str) -> User:
+def log_in(db: Session, email: str, password: str, client: str = "") -> User:
     """The user for these credentials. Wrong ones raise InvalidCredentialsError (the same
-    message for an unknown email), a locked account raises AccountLockedError."""
+    message for an unknown email); too many wrong tries from `client` raise
+    AccountLockedError, for known and unknown emails alike."""
+    key = normalize_email(email)
+    login_throttle.check(key, client)
     user = find_user(db, email)
     if user is None or user.password_hash is None:
         verify_password(password, _DUMMY_HASH)
+        login_throttle.record_failure(key, client)
         raise InvalidCredentialsError()
-    locked_until = _aware(user.locked_until)
-    if locked_until is not None and locked_until > _now():
-        raise AccountLockedError(LOCK_MINUTES)
     if not verify_password(password, user.password_hash):
-        user.failed_logins += 1
-        if user.failed_logins >= MAX_FAILED_LOGINS:
-            user.failed_logins = 0
-            user.locked_until = _now() + timedelta(minutes=LOCK_MINUTES)
-        db.flush()
+        login_throttle.record_failure(key, client)
         raise InvalidCredentialsError()
-    user.failed_logins = 0
-    user.locked_until = None
-    db.flush()
+    login_throttle.record_success(key, client)
     return user
 
 
@@ -201,6 +198,7 @@ def _set_password(db: Session, user: User, new_password: str) -> None:
     user.password_hash = hash_password(new_password)
     user.failed_logins = 0
     user.locked_until = None
+    login_throttle.forget_email(normalize_email(user.email))  # the owner is back in
     end_all_sessions(db, user)  # every other device is logged out
 
 
