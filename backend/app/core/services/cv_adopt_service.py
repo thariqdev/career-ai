@@ -78,7 +78,7 @@ def add_all_from_cv(db: Session, user: User, text: str) -> AdoptResult:
 
     # 3. Your name from the top of the CV, unless you've already saved one.
     if not user.full_name:
-        name = cv_profile_service.read_name(text)
+        name = cv_profile_service.read_name(text, cv_profile_service.known_skill_words(db))
         if name:
             user_service.set_full_name(db, user, name)
             result.name_saved = user.full_name

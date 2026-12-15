@@ -223,7 +223,7 @@ def test_a_backup_with_a_dated_saved_job_is_refused(client: TestClient) -> None:
 
 # --- next interview (task 60) -----------------------------------------------------------
 
-INTERVIEW = "2026-10-06T09:30:00+05:30"
+INTERVIEW = "2036-10-06T09:30:00+05:30"
 
 
 def _interview(body: dict) -> str | None:
@@ -239,7 +239,7 @@ def _interview(body: dict) -> str | None:
     return parsed.astimezone(timezone.utc).isoformat()
 
 
-INTERVIEW_UTC = "2026-10-06T04:00:00+00:00"
+INTERVIEW_UTC = "2036-10-06T04:00:00+00:00"
 
 
 def test_interview_time_is_set_changed_and_cleared(client: TestClient) -> None:
@@ -249,8 +249,8 @@ def test_interview_time_is_set_changed_and_cleared(client: TestClient) -> None:
     body = _patch(client, job_id, {"next_interview_at": INTERVIEW}).json()
     assert _interview(body) == INTERVIEW_UTC
 
-    body = _patch(client, job_id, {"next_interview_at": "2026-10-07T10:00:00Z"}).json()
-    assert _interview(body) == "2026-10-07T10:00:00+00:00"
+    body = _patch(client, job_id, {"next_interview_at": "2036-10-07T10:00:00Z"}).json()
+    assert _interview(body) == "2036-10-07T10:00:00+00:00"
 
     body = _patch(client, job_id, {"next_interview_at": None}).json()
     assert body["next_interview_at"] is None
@@ -299,7 +299,7 @@ def test_an_interview_time_without_a_time_zone_is_refused(client: TestClient) ->
     job_id = _job(client)
     _patch(client, job_id, {"status": "applied"})
 
-    response = _patch(client, job_id, {"next_interview_at": "2026-10-06T09:30:00"})
+    response = _patch(client, job_id, {"next_interview_at": "2036-10-06T09:30:00"})
 
     assert response.status_code == 422
     assert "time zone" in response.json()["detail"]
@@ -341,3 +341,12 @@ def test_a_backup_with_an_interview_on_a_saved_job_is_flagged(client: TestClient
     body = client.post("/import/preview", files=files).json()
 
     assert any("interview time but isn't applied or interviewing" in p for p in body["problems"])
+
+
+def test_a_new_interview_time_in_the_past_is_refused_but_an_unchanged_one_can_be_resent(client: TestClient) -> None:
+    job_id = _job(client)
+    _patch(client, job_id, {"status": "interviewing", "next_interview_at": "2036-01-01T10:00:00Z"})
+    past = _patch(client, job_id, {"next_interview_at": "2001-01-01T10:00:00Z"})
+    assert past.status_code == 422 and "past" in past.json()["detail"]
+    # the form resends the saved time with other edits: that is fine
+    assert _patch(client, job_id, {"next_interview_at": "2036-01-01T10:00:00Z", "notes": "x"}).status_code == 200

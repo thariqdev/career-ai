@@ -45,7 +45,7 @@ from datetime import date
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.services.skill_service import normalize_text
+from app.core.services.skill_service import normalize_text, skill_terms
 from app.db.models import Education, Project, User, WorkExperience
 
 # --- headings -------------------------------------------------------------------------
@@ -517,7 +517,7 @@ def read_drafts(db: Session, user: User, text: str) -> ProfileDrafts:
         )
 
     return ProfileDrafts(
-        name=read_name(text),
+        name=read_name(text, known_skill_words(db)),
         characters=len(text),
         sections_found=[kind for kind in ("work", "education", "projects") if sections[kind]],
         work_experiences=work,
@@ -538,10 +538,23 @@ _NOT_A_NAME = re.compile(
 )
 
 
-def _looks_like_name(part: str) -> bool:
+def known_skill_words(db: Session) -> set[str]:
+    """Every skill name and nickname the user has, normalized: a line made of these is a
+    list of skills, not a person's name ("Python Django")."""
+    return {normalize_text(term) for terms in skill_terms(db).values() for term in terms}
+
+
+def _looks_like_name(part: str, skills: set[str] | None = None) -> bool:
     words = part.split()
     if not 2 <= len(words) <= 4 or len(part) > 50:
         return False
+    if len({word.lower() for word in words}) < len(words):
+        return False  # "Python Python": a name doesn't repeat a word
+    if skills and (
+        normalize_text(part) in skills
+        or 2 * sum(normalize_text(word) in skills for word in words) > len(words)
+    ):
+        return False  # mostly skill names
     if not all(_NAME_WORD.fullmatch(word) and "_" not in word for word in words):
         return False
     if _NOT_A_NAME.search(part) or _ROLE_WORDS.search(part) or _DEGREE_WORDS.search(part) or _SCHOOL_WORDS.search(part):
@@ -549,11 +562,12 @@ def _looks_like_name(part: str) -> bool:
     return _heading_kind(part) is None
 
 
-def read_name(text: str) -> str | None:
-    """The person's name from the top of a CV, or None. Copied, never guessed."""
+def read_name(text: str, skills: set[str] | None = None) -> str | None:
+    """The person's name from the top of a CV, or None. Copied, never guessed. `skills`
+    (known_skill_words) stops a line of skill names from being taken for a name."""
     for line in _lines(text)[:_NAME_LINES]:
         for part in _NAME_SPLIT.split(line.text):
             part = part.strip(" .:")
-            if _looks_like_name(part):
+            if _looks_like_name(part, skills):
                 return part.title() if part.isupper() else part
     return None

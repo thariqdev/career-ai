@@ -35,6 +35,7 @@ from app.core.exceptions import (
     InvalidCredentialsError,
     InvalidEmailError,
     InvalidResetLinkError,
+    SamePasswordError,
     TooEasyPasswordError,
     WeakPasswordError,
     WrongCurrentPasswordError,
@@ -243,6 +244,8 @@ def change_password(db: Session, user: User, current_password: str, new_password
     starts a fresh one for this browser)."""
     if not verify_password(current_password, user.password_hash):
         raise WrongCurrentPasswordError()
+    if verify_password(new_password, user.password_hash):
+        raise SamePasswordError()
     _set_password(db, user, new_password)
     db.flush()
 

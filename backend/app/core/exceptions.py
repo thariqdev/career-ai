@@ -188,6 +188,23 @@ class ApplicationDateError(DomainError):
     """An applied-on date that can't be right (in the future, or on a job not applied to)."""
 
 
+class ImplausibleDateError(DomainError):
+    """A profile date that can't be right (before 1950, far in the future, or a start that
+    hasn't happened yet for a job or project)."""
+
+
+class DuplicateProfileRecordError(DomainError):
+    """The user already has this project, job or education (same name / company and role)."""
+
+    def __init__(self, kind: str, label: str) -> None:
+        super().__init__(f"You already have {kind} \"{label}\". Edit that one instead of adding it again.")
+
+
+class SamePasswordError(DomainError):
+    def __init__(self) -> None:
+        super().__init__("Choose a password different from your current one.")
+
+
 class DuplicateJobDescriptionError(DomainError):
     """The same posting text (ignoring case and spacing) was already added by this user."""
 

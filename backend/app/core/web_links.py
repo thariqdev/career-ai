@@ -1,5 +1,6 @@
 """The one rule for user-supplied links the frontend renders as <a href>."""
 
+import re
 from urllib.parse import urlparse
 
 from app.core.exceptions import InvalidResourceUrlError
@@ -12,6 +13,6 @@ def require_web_link(url: str) -> str:
     """
     clean = url.strip()
     parsed = urlparse(clean)
-    if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc or re.search(r"\s", clean):
         raise InvalidResourceUrlError(clean)
     return clean

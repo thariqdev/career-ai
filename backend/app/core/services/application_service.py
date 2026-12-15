@@ -7,6 +7,7 @@ apply; `notes: null` (or blank) clears the note. Rules, checked on the final sta
   "saved" is refused, and moving back to "saved" clears it;
 - moving to "applied" without an applied-on date (and without sending one) records today,
   since "I applied" happened now. Any other status never fills in a date by itself;
+- a NEW next-interview time can't be in the past (an unchanged one can be sent back);
 - a next-interview time is only kept while the job is "applied" or "interviewing":
   sending one for any other status is refused, and moving to another status clears it.
   It must include a time zone and is stored as UTC. Setting it never changes the status
@@ -16,7 +17,7 @@ Same conventions as the other services: plain functions taking a Session, no HTT
 knowledge, flush but never commit.
 """
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -26,10 +27,18 @@ from app.db.models import JobDescription
 from app.db.models.enums import ApplicationStatus
 
 
+_INTERVIEW_GRACE = timedelta(hours=1)  # "now" can be a few minutes off between browser and server
+
+
 def update_application(
-    db: Session, job: JobDescription, changes: dict[str, Any], today: date | None = None
+    db: Session,
+    job: JobDescription,
+    changes: dict[str, Any],
+    today: date | None = None,
+    now: datetime | None = None,
 ) -> JobDescription:
     today = today or date.today()
+    now = now or datetime.now(timezone.utc)
     status = changes.get("status") or job.application_status
     applied_on = changes["applied_on"] if "applied_on" in changes else job.applied_on
     interview_at: datetime | None = (
@@ -47,6 +56,13 @@ def update_application(
             )
         # Stored as UTC, so every database keeps the same moment (SQLite drops offsets).
         interview_at = sent_interview.astimezone(timezone.utc)
+        stored = job.next_interview_at
+        if stored is not None and stored.tzinfo is None:
+            stored = stored.replace(tzinfo=timezone.utc)
+        # A time already saved can be sent back unchanged (the form resends it); a NEW time
+        # that has already passed is a typo (wrong year, wrong day).
+        if interview_at != stored and interview_at < now - _INTERVIEW_GRACE:
+            raise ApplicationDateError("The next interview can't be in the past.")
     if not can_interview:
         interview_at = None
 
