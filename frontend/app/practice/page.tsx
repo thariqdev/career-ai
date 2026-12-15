@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { apiGet, ApiError } from "@/lib/api";
 import { Button, Card, EmptyState, Page, Pill, SectionHeading } from "@/components/ui";
 import { useConfirm } from "@/components/ConfirmDialog";
+import { PRACTICE_JOBS_KEY, PRACTICE_RAG_KEY } from "@/lib/localData";
 import { BOXES, boxCounts, boxOf, cleanProgress, nextCard, record, type Progress } from "@/lib/leitner";
 
 // Interview flashcards from docs/RAG_GUIDE.md (stage 85). Answer from memory first, then
@@ -19,13 +20,13 @@ const DECKS: Record<DeckKey, { label: string; path: string; storageKey: string; 
   rag: {
     label: "RAG guide",
     path: "/practice/rag-questions",
-    storageKey: "career-ai-practice-v1",
+    storageKey: PRACTICE_RAG_KEY,
     empty: "No questions found in the guide.",
   },
   jobs: {
     label: "My jobs",
     path: "/practice/job-questions",
-    storageKey: "career-ai-practice-jobs-v1",
+    storageKey: PRACTICE_JOBS_KEY,
     empty:
       "No cards yet. Cards come from each job's saved requirements: open a job and use \"Look for new skills\" to save them.",
   },

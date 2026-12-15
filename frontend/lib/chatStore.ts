@@ -13,9 +13,10 @@
 
 import { useSyncExternalStore } from "react";
 import { apiPost, apiPut, apiStream, ApiError } from "@/lib/api";
+import { CHAT_KEY } from "@/lib/localData";
 import { canConfirm, feedbackBody, forStorage, historyFor, type ChatMessage, type StreamEvent } from "@/lib/chat";
 
-const STORAGE_KEY = "career-ai-chat-v1";
+const STORAGE_KEY = CHAT_KEY;
 const EMPTY: ChatMessage[] = [];
 
 let messages: ChatMessage[] = EMPTY;

@@ -5,6 +5,7 @@ import { Suspense, useState, type FormEvent } from "react";
 import { useSearchParams } from "next/navigation";
 import { apiPost, ApiError } from "@/lib/api";
 import { emailProblem, safeNext } from "@/lib/auth";
+import { rememberUser } from "@/lib/localData";
 import type { User } from "@/lib/types";
 import { Button } from "@/components/ui";
 import { AuthCard, AuthField, FormError, PasswordField, authLinkClasses } from "@/components/AuthCard";
@@ -25,7 +26,8 @@ function LoginForm() {
     if (found.email || found.password) return;
     setBusy(true);
     try {
-      await apiPost<User>("/auth/login", { email: email.trim(), password });
+      const user = await apiPost<User>("/auth/login", { email: email.trim(), password });
+      rememberUser(user.id); // a different account than last time starts with a clean chat
       window.location.assign(next); // a full load on purpose: header, chat and caches start fresh as you
     } catch (error) {
       setProblem(error instanceof ApiError ? error.message : "Could not reach the server. Please try again.");

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { apiPost, ApiError } from "@/lib/api";
 import { MIN_PASSWORD, emailProblem, passwordProblem } from "@/lib/auth";
+import { rememberUser } from "@/lib/localData";
 import type { User } from "@/lib/types";
 import { Button } from "@/components/ui";
 import { AuthCard, AuthField, FormError, PasswordField, authLinkClasses } from "@/components/AuthCard";
@@ -24,7 +25,8 @@ export default function SignupPage() {
     if (found.email || found.password) return;
     setBusy(true);
     try {
-      await apiPost<User>("/auth/signup", { email: email.trim(), password, full_name: name.trim() || null });
+      const user = await apiPost<User>("/auth/signup", { email: email.trim(), password, full_name: name.trim() || null });
+      rememberUser(user.id);
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a full load on purpose: header, chat and caches must start fresh as the new user
       window.location.assign("/cv"); // first step for a new account: add your CV
     } catch (error) {
